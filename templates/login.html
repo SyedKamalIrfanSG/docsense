@@ -1,0 +1,28 @@
+{% extends "auth_base.html" %}
+{% block title %}Log in{% endblock %}
+{% block form %}
+<p class="eyebrow">Your knowledge awaits</p>
+<h1>Welcome back</h1>
+<p class="sub">Log in to continue the conversation with your PDFs.</p>
+
+<form method="post" class="auth-form" data-loading autocomplete="on">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="email">Email address</label>
+    <input id="email" type="email" name="email" value="{{ email }}" placeholder="you@example.com" required autofocus>
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <div class="pw">
+      <input id="password" type="password" name="password" placeholder="Enter your password" required>
+      <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+    </div>
+  </div>
+  <div class="row-between">
+    <label class="check"><input type="checkbox" name="remember"><span>Remember me</span></label>
+    <a class="link-purple" href="{{ url_for('forgot') }}">Forgot password?</a>
+  </div>
+  <button type="submit" class="btn-main"><span class="spin"></span><span class="btn-label">Log in</span></button>
+</form>
+<p class="alt">New to DocSense? <a href="{{ url_for('register') }}">Create an account</a></p>
+{% endblock %}

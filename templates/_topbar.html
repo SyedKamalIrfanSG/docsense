@@ -1,0 +1,21 @@
+<nav class="topbar">
+  <a class="brand" href="{{ url_for('index') }}"><span class="wordmark">DocSense</span><span class="pill">PDF ASSISTANT</span></a>
+  <div class="nav-links">
+    {% if current_user %}
+      <a href="{{ url_for('index') }}">Home</a>
+      <a href="{{ url_for('history_page') }}">My History</a>
+      {% if current_user.role == 'admin' %}
+        <a href="{{ url_for('admin_dashboard') }}">Users</a>
+        <a href="{{ url_for('admin_logs') }}">Audit Logs</a>
+      {% endif %}
+      <span class="who">{{ current_user.name }}{% if current_user.role == 'admin' %}<em>ADMIN</em>{% endif %}</span>
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn-sm">Log out</button>
+      </form>
+    {% else %}
+      <a href="{{ url_for('login') }}">Log in</a>
+      <a href="{{ url_for('register') }}">Register</a>
+    {% endif %}
+  </div>
+</nav>

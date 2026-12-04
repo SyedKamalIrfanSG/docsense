@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }}{% endblock %}
+{% block wrapclass %}narrow-wide{% endblock %}
+{% block content %}
+<div class="panel error-card">
+  <p class="eyebrow">Something went wrong</p>
+  <h1>{{ code }}</h1>
+  <p class="sub">{{ message }}</p>
+  <a class="btn-main auto" href="{{ url_for('index') }}">Go home</a>
+</div>
+{% endblock %}

@@ -1,0 +1,7 @@
+Flask>=3.0
+scikit-learn>=1.3
+pypdf>=4.0
+numpy>=1.24
+pypdfium2>=4.0      # renders PDF pages for the "view in PDF" highlighter
+Pillow>=10.0        # draws the highlights
+reportlab>=4.0      # only needed for make_sample_pdf.py (optional)

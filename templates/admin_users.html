@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Manage Users{% endblock %}
+{% block content %}
+<h1 class="page-title">Manage users</h1>
+
+<div class="stat-grid">
+  <div class="stat"><b>{{ stats.total_users }}</b><span>Total users</span></div>
+  <div class="stat"><b>{{ stats.active_users }}</b><span>Active</span></div>
+  <div class="stat"><b>{{ stats.blocked_users }}</b><span>Blocked</span></div>
+  <div class="stat"><b>{{ stats.logins_today }}</b><span>Logins today</span></div>
+  <div class="stat"><b>{{ stats.uploads }}</b><span>PDFs uploaded</span></div>
+  <div class="stat"><b>{{ stats.questions }}</b><span>Questions asked</span></div>
+</div>
+
+<div class="panel">
+  <form class="filters" method="get">
+    <input type="text" name="q" value="{{ search }}" placeholder="Search name or email...">
+    <button class="btn-main auto" type="submit">Search</button>
+    {% if search %}<a class="btn-ghost" href="{{ url_for('admin_dashboard') }}">Clear</a>{% endif %}
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>#</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th>
+        <th>Registered</th><th>Last login</th><th>Logins</th><th>Actions</th>
+      </tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td>{{ u.id }}</td>
+          <td>{{ u.name }}{% if u.email in pending %} <span class="badge pending">reset requested</span>{% endif %}</td>
+          <td>{{ u.email }}</td>
+          <td><span class="badge {{ u.role }}">{{ u.role }}</span></td>
+          <td><span class="badge {{ u.status }}">{{ u.status }}</span></td>
+          <td class="nowrap">{{ u.created_at }}</td>
+          <td class="nowrap">{{ u.last_login or '—' }}</td>
+          <td>{{ u.login_count }}</td>
+          <td class="actions">
+            {% if u.role != 'admin' %}
+              {% if u.status == 'active' %}
+                <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='block') }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="act warn" type="submit">Block</button></form>
+              {% else %}
+                <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='unblock') }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="act ok" type="submit">Unblock</button></form>
+              {% endif %}
+              <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='reset') }}"
+                    onsubmit="return confirm('Create a new temporary password for {{ u.email }}?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="act reset" type="submit">Reset password</button></form>
+              <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='delete') }}"
+                    onsubmit="return confirm('Permanently delete {{ u.email }}?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="act danger" type="submit">Delete</button></form>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="9" class="muted center">No users found.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

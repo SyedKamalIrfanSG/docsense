@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · DocSense</title>
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
+</head>
+<body class="split-page">
+  <div class="split">
+    <aside class="brand-panel">
+      <div class="brand-row"><span class="wordmark">DocSense</span><span class="pill">PDF ASSISTANT</span></div>
+
+      <div class="brand-body">
+        <p class="eyebrow">Less searching. More understanding.</p>
+        <h2 class="hero">{% block headline %}Your documents.<br>Clear answers.{% endblock %}</h2>
+        <p class="lead">Turn your PDFs into a conversation. Get answers from your document, with the pages to prove it.</p>
+        {% include '_illustration.html' %}
+      </div>
+
+      <div class="brand-foot">
+        <h3>An answer is only as good as its source.</h3>
+        <p>See the source page for each answer and discover other relevant pages for your question.</p>
+        <ol class="steps">
+          <li><span>01</span>Upload a PDF</li>
+          <li><span>02</span>Ask a question</li>
+          <li><span>03</span>See cited answers</li>
+        </ol>
+        <small class="built">Built for curious minds</small>
+      </div>
+    </aside>
+
+    <main class="form-panel">
+      <div class="form-wrap">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+          {% endfor %}
+        {% endwith %}
+        {% block form %}{% endblock %}
+      </div>
+      <footer class="form-foot">
+        <span>© 2026 DocSense</span>
+        <span><a href="{{ url_for('privacy_page') }}">Privacy</a> · <a href="{{ url_for('terms_page') }}">Terms</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="{{ url_for('static', filename='auth.js') }}"></script>
+</body>
+</html>

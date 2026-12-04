@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}My History{% endblock %}
+{% block content %}
+<h1 class="page-title">My answer history</h1>
+
+<div class="panel">
+  <div class="filters">
+    <form method="get" class="inline-form">
+      <input type="text" name="q" value="{{ search }}" placeholder="Search your questions and answers...">
+      <button class="btn-main auto" type="submit">Search</button>
+      {% if search %}<a class="btn-ghost" href="{{ url_for('history_page') }}">Clear</a>{% endif %}
+    </form>
+    {% if total %}
+    <form method="post" action="{{ url_for('history_clear') }}" onsubmit="return confirm('Delete ALL your saved answers?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="act danger" type="submit">Clear all</button>
+    </form>
+    {% endif %}
+  </div>
+  <p class="muted">{{ total }} saved answer(s) · times are server local time</p>
+
+  {% for h in items %}
+  <article class="hist-card">
+    <div class="hist-top">
+      <span class="badge qt-{{ h.qtype }}">{{ h.qtype }}</span>
+      <time>{{ h.created_at }}</time>
+    </div>
+    <h3 class="hist-q">{{ h.question }}</h3>
+    <div class="hist-a">{{ h.answer }}</div>
+    <div class="hist-meta">
+      {% if h.scope %}Searched: {{ h.scope }}{% endif %}
+      {% if h.confidence %} · confidence {{ h.confidence }}%{% endif %}
+    </div>
+    <div class="hist-actions">
+      {% if h.view %}
+        <button type="button" class="mini-btn primary" data-view='{{ h.view|tojson }}'>View in PDF</button>
+      {% else %}
+        <span class="muted">PDF no longer available</span>
+      {% endif %}
+      <form method="post" action="{{ url_for('history_delete', history_id=h.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="mini-btn danger">Delete</button>
+      </form>
+    </div>
+  </article>
+  {% else %}
+  <div class="empty-state">
+    <p>No saved answers yet.</p>
+    <a class="btn-main auto" href="{{ url_for('index') }}">Ask your first question</a>
+  </div>
+  {% endfor %}
+
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a href="{{ url_for('history_page', page=page-1, q=search) }}">← Newer</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="{{ url_for('history_page', page=page+1, q=search) }}">Older →</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% include '_viewer.html' %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='viewer.js') }}"></script>{% endblock %}

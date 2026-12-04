@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Audit Logs{% endblock %}
+{% block content %}
+<h1 class="page-title">Audit logs</h1>
+
+<div class="panel">
+  <form class="filters" method="get">
+    <select name="action">
+      <option value="">All actions</option>
+      {% for a in actions %}<option value="{{ a }}" {{ 'selected' if a == action }}>{{ a }}</option>{% endfor %}
+    </select>
+    <input type="text" name="q" value="{{ search }}" placeholder="Search email or details...">
+    <button class="btn-main auto" type="submit">Filter</button>
+    {% if action or search %}<a class="btn-ghost" href="{{ url_for('admin_logs') }}">Clear</a>{% endif %}
+  </form>
+  <p class="muted">{{ total }} record(s) · times are server local time</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date &amp; time</th><th>User</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
+      <tbody>
+      {% for l in logs %}
+        <tr>
+          <td class="nowrap">{{ l.created_at }}</td>
+          <td>{{ l.user_email or '—' }}</td>
+          <td><span class="badge act-{{ l.action|lower }}">{{ l.action }}</span></td>
+          <td class="details">{{ l.details or '' }}</td>
+          <td class="nowrap">{{ l.ip_address }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="muted center">No log records yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a href="{{ url_for('admin_logs', page=page-1, action=action, q=search) }}">← Prev</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="{{ url_for('admin_logs', page=page+1, action=action, q=search) }}">Next →</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

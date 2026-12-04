@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Terms of service' if page == 'terms' else 'Privacy policy' }}{% endblock %}
+{% block wrapclass %}narrow-wide{% endblock %}
+{% block content %}
+<article class="panel legal">
+  {% if page == 'terms' %}
+  <p class="eyebrow">Last updated 2026</p>
+  <h1>Terms of service</h1>
+  <p>DocSense is an academic project that answers questions from PDF documents you upload. By creating an account you agree to the points below.</p>
+  <h3>1. Your documents</h3>
+  <p>Upload only PDFs that you are allowed to use. You are responsible for what you upload.</p>
+  <h3>2. Accuracy</h3>
+  <p>DocSense finds and shows sentences from your document using text matching. It does not guarantee that an answer is complete or correct, so always check the source page that is shown.</p>
+  <h3>3. Accounts</h3>
+  <p>Keep your password private. The administrator may block or delete accounts that misuse the system.</p>
+  <h3>4. Availability</h3>
+  <p>The service is provided as it is, for learning and demonstration, without any warranty.</p>
+  {% else %}
+  <p class="eyebrow">Last updated 2026</p>
+  <h1>Privacy policy</h1>
+  <p>This page explains what DocSense stores when you use it.</p>
+  <h3>What we store</h3>
+  <p>Your name, email address and a hashed (not readable) password; the PDFs you upload; your questions and the answers shown to you; and an audit log of actions such as logins and uploads, with date, time and IP address.</p>
+  <h3>Who can see it</h3>
+  <p>Other users cannot see your PDFs or history. The administrator can see account details and the audit log. The PDFs are stored on the computer that runs DocSense, so whoever manages that computer has technical access to them.</p>
+  <h3>Your control</h3>
+  <p>You can delete any PDF and your answer history at any time from the application. Deleting your account is done by the administrator, and it removes your PDFs and history.</p>
+  <h3>Sharing</h3>
+  <p>DocSense does not send your documents or questions to any external service. Search runs fully on the server.</p>
+  {% endif %}
+  <p class="legal-back"><a class="link-purple" href="{{ url_for('index') }}">&larr; Back to DocSense</a></p>
+</article>
+{% endblock %}

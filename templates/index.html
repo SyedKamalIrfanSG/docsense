@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocSense</title>
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
+</head>
+<body>
+  {% include '_topbar.html' %}
+  <header class="hero-head">
+    <p class="eyebrow">Less searching. More understanding.</p>
+    <h1>Your documents. Clear answers.</h1>
+    <p>Upload one or more PDFs, ask a question, and see the answer highlighted on the original page. Runs fully offline.</p>
+  </header>
+
+  <main>
+    <section class="card" id="upload-card">
+      <h2>1. Upload PDFs</h2>
+      <div id="drop-zone">
+        <p>Drag &amp; drop one or more PDFs here or <label for="file-input" class="link">browse</label></p>
+        <input type="file" id="file-input" accept="application/pdf" multiple hidden>
+      </div>
+      <div id="upload-status" class="status"></div>
+      <div id="library" class="library"></div>
+    </section>
+
+    <section class="card disabled" id="ask-card">
+      <h2>2. Ask a question</h2>
+      <div id="scope" class="scope"></div>
+      <form id="ask-form">
+        <input type="text" id="question" placeholder="e.g. What is a kernel?" autocomplete="off" disabled>
+        <select id="top-k" title="Number of source passages" disabled>
+          <option value="2">2 passages</option>
+          <option value="3" selected>3 passages</option>
+          <option value="5">5 passages</option>
+        </select>
+        <button type="submit" id="ask-btn" class="btn-primary" disabled>Ask</button>
+      </form>
+      <div class="hint">
+        Try: <b>What is …?</b> (definition) · <b>Difference between … and …</b> (comparison) · <b>Advantages of …</b> (list)
+      </div>
+      <div id="history" class="history"></div>
+    </section>
+
+    <section id="results"></section>
+  </main>
+
+  <footer>© 2026 DocSense · Built with Flask, pypdf, pypdfium2 and scikit-learn</footer>
+  {% include '_viewer.html' %}
+  <script src="{{ url_for('static', filename='viewer.js') }}"></script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
