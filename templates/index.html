@@ -50,6 +50,27 @@
       <div id="history" class="history"></div>
     </section>
 
+    <section class="card" id="chat-card">
+      <div class="chat-heading">
+        <div>
+          <h2>3. General AI chat</h2>
+          <p>Ask about anything. Answers are not live web results. Select documents above to add relevant excerpts and source links.</p>
+        </div>
+        <button type="button" class="mini-btn" id="chat-clear">Clear chat</button>
+      </div>
+      <div id="chat-messages" class="chat-messages" role="log" aria-live="polite">
+        <p class="chat-empty">Ask anything. Select documents above to add relevant excerpts as context.</p>
+      </div>
+      <form id="chat-form" class="chat-form">
+        <textarea id="chat-question" maxlength="1200" rows="2" placeholder="Ask any question..." aria-label="Ask the AI chatbot"></textarea>
+        <button type="submit" id="chat-send" class="btn-primary">Ask AI</button>
+      </form>
+      <div id="chat-status" class="chat-status" role="status" aria-live="polite">
+        Free-only OpenRouter models · daily limits apply. Requires OPENROUTER_API_KEY.
+      </div>
+      <p class="chat-privacy">Your question, recent chat, and (if relevant) selected-document excerpts are sent to OpenRouter and its selected free model provider. Avoid sensitive information.</p>
+    </section>
+
     <section id="results"></section>
   </main>
 

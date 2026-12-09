@@ -2,7 +2,8 @@
 
 Upload a PDF, Word document (.docx), PowerPoint presentation (.pptx), or text file (.txt) → ask questions → get the best answer **plus the source passages and locations**.
 Now with **registration, login, and an admin panel** (manage users + audit logs) backed by SQLite.
-No AI API, no internet, no cost: it uses **TF-IDF + cosine similarity** (scikit-learn).
+Document search works offline with **TF-IDF + cosine similarity** (scikit-learn). Optional AI chat uses OpenRouter's
+free-model router; an OpenRouter API key and internet access are required.
 
 ## Run it (VS Code)
 
@@ -40,6 +41,25 @@ while other original files can be downloaded from their source links.
 
 Command-line test without the browser: `python test_engine.py`
 
+## Free AI chatbot
+
+The main page includes a general-purpose AI chat. It answers from model knowledge (not live web results) and can
+optionally use relevant excerpts from selected documents, with source links. It uses OpenRouter's free-model router,
+which chooses from available free models; model availability and daily quotas can change. OpenRouter currently
+documents 50 free-model requests per day for accounts without purchased credits.
+
+1. Create an API key at [OpenRouter](https://openrouter.ai/keys).
+2. In the PowerShell terminal used to run DocSense, set the key for that terminal session:
+   ```
+   $env:OPENROUTER_API_KEY = "your-key"
+   ```
+3. Restart DocSense and ask anything in **General AI chat**. Select documents if you want to add them as context.
+
+The chatbot sends questions, recent chat turns, and relevant selected-document excerpts to OpenRouter and its
+selected free model provider. Avoid sensitive information. Requests use the `openrouter/free` router only and do not
+fall back to paid models. Free-model availability and quotas can change. Keep the API key private and never commit it
+to source control. Without a key, document search still works.
+
 ## What's new in this version
 
 | Feature | Where | What it does |
@@ -48,6 +68,7 @@ Command-line test without the browser: `python test_engine.py`
 | **Spelling tolerance** | main page | Type `karnel` and DocSense searches `kernel` and shows *"Showing results for kernel"* with a link to search your exact spelling instead. |
 | **Synonyms and abbreviations** | main page | `OS` also searches *operating system*, `CPU` also searches *processor*, and so on. Add your own groups in `synonyms.json` (restart the app). |
 | **Try asking and auto-complete** | main page | Suggested questions made from your documents, and a drop-down while you type. |
+| **General AI chatbot** | main page | Answers general questions, optionally uses selected document passages, and suggests related follow-up questions. |
 | **Answer feedback** | under each answer | Rate answers with a thumbs up or down, and copy an answer with one click. |
 | **Accuracy report** | admin > *Feedback* | Helpful-rate by question type and by search confidence, plus the recent thumbs-down answers to review. |
 | **My account** | click your name | Change name, **change password**, or delete your own account and data. |

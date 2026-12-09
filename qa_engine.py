@@ -456,7 +456,7 @@ def build_chunks(doc: Document, first_id: int = 0, window: int = 4, stride: int 
 
 
 # ----------------------------------------------------------------------------
-# The search engine (works over one OR many PDFs)
+# The search engine (works over one OR many documents)
 # ----------------------------------------------------------------------------
 class SearchIndex:
     def __init__(self, documents: list):
@@ -479,7 +479,7 @@ class SearchIndex:
     # ---------------------------------------------------------- spelling
     def correct_spelling(self, question: str):
         """'what is karnel' -> ('what is kernel', [('karnel', 'kernel')]).
-        Only words that do NOT occur in the PDFs are touched, and only when a very similar word does."""
+        Only words that do NOT occur in the documents are touched, and only when a very similar word does."""
         fixes = []
 
         def fix(m):

@@ -26,7 +26,7 @@
   <h3>Your control</h3>
   <p>You can delete any document and your answer history at any time from the application. Deleting your account is done by the administrator, and it removes your documents and history.</p>
   <h3>Sharing</h3>
-  <p>DocSense does not send your documents or questions to any external service. Search runs fully on the server.</p>
+  <p>Document search runs on this server. If you use AI chat, DocSense sends your question and recent chat turns to OpenRouter, which routes them to a free model provider. If selected documents contain relevant excerpts, those excerpts are sent too. Provider data-handling policies apply. Do not send sensitive information through AI chat. The chatbot uses the free-only router and does not fall back to paid models.</p>
   {% endif %}
   <p class="legal-back"><a class="link-purple" href="{{ url_for('index') }}">&larr; Back to DocSense</a></p>
 </article>

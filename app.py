@@ -21,6 +21,7 @@ from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_t
 from markupsafe import escape
 
 import db
+import cloud_ai
 from pdf_viewer import render_page
 from qa_engine import Document, DocumentExtractionError, SearchIndex
 from quiz_engine import ALL_TYPES, TYPE_LABELS, build_quiz, suggestions as make_suggestions
@@ -52,7 +53,7 @@ DOCUMENT_CACHE = {}     # doc_id -> Document (parsed lazily, survives only while
 INDEX_CACHE = {}        # (user_id, (doc ids...)) -> SearchIndex
 MAX_INDEXES = 30
 MAX_DOCS_PER_USER = 20
-API_PREFIXES = ("/upload", "/ask", "/documents", "/page_image", "/history/recent", "/feedback", "/suggestions", "/quiz/start", "/quiz/api")
+API_PREFIXES = ("/upload", "/ask", "/chat", "/documents", "/page_image", "/history/recent", "/feedback", "/suggestions", "/quiz/start", "/quiz/api")
 
 
 def is_api() -> bool:
@@ -255,9 +256,13 @@ def stored_path(row) -> str:
     return os.path.join(UPLOAD_DIR, row["stored_name"])
 
 
+def source_unit_label(filename: str) -> str:
+    extension = os.path.splitext(filename)[1].lower()
+    return {".pdf": "Page", ".pptx": "Slide"}.get(extension, "Section")
+
+
 def doc_json(row) -> dict:
-    extension = os.path.splitext(row["filename"])[1].lower()
-    unit_label = {"pdf": "Page", "pptx": "Slide"}.get(extension.lstrip("."), "Section")
+    unit_label = source_unit_label(row["filename"])
     return {"id": row["id"], "filename": row["filename"], "pages": row["pages"],
             "words": row["words"], "uploaded_at": row["uploaded_at"], "unit_label": unit_label}
 
@@ -440,6 +445,71 @@ def ask():
         direct=[element_json(e, terms) for e in result.direct],
         passages=[{"doc_id": p.doc_id, "doc_name": p.doc_name, "page": p.page, "score": round(p.score * 100, 1),
                    "html": highlight(p.text, p.terms), "raw": p.text} for p in result.passages])
+
+
+@app.route("/chat", methods=["POST"])
+@login_required
+def chat():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="Invalid chat request."), 400
+    raw_question = data.get("question")
+    if not isinstance(raw_question, str) or len(raw_question) > 1200:
+        return jsonify(error="Please enter a question (up to 1,200 characters)."), 400
+    question = raw_question.strip()
+    raw_ids = data.get("doc_ids", [])
+    history = data.get("history", [])
+    if len(question) < 2:
+        return jsonify(error="Please enter a question (up to 1,200 characters)."), 400
+    if not isinstance(raw_ids, list) or len(raw_ids) > MAX_DOCS_PER_USER:
+        return jsonify(error="Invalid document selection."), 400
+    if not isinstance(history, list):
+        return jsonify(error="Invalid chat history."), 400
+    try:
+        ids = list(dict.fromkeys(int(doc_id) for doc_id in raw_ids))
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid document selection."), 400
+
+    messages = []
+    for item in history[-8:]:
+        if not isinstance(item, dict):
+            return jsonify(error="Invalid chat history."), 400
+        role = item.get("role")
+        if not isinstance(role, str) or role not in {"user", "assistant"} or not isinstance(item.get("content"), str):
+            return jsonify(error="Invalid chat history."), 400
+        content = item["content"][:1000].strip()
+        if content:
+            messages.append({"role": role, "content": content})
+
+    rows = db.get_documents(g.user["id"], ids) if ids else []
+    if len(rows) != len(ids):
+        return jsonify(error="One or more selected documents are unavailable."), 404
+    scope = ", ".join(row["filename"] for row in rows) or "general chat"
+
+    sources = []
+    citations = []
+    if rows:
+        try:
+            index = get_index(g.user["id"], rows)
+            result = index.ask(question, top_k=4, min_score=0.02, correct=False)
+        except (DocumentExtractionError, OSError) as exc:
+            return jsonify(error=f"Could not read a document: {exc}"), 500
+        except ValueError:
+            result = None
+
+        if result:
+            for i, passage in enumerate(result.passages, start=1):
+                location = f"{source_unit_label(passage.doc_name)} {passage.page}"
+                sources.append({"filename": passage.doc_name, "location": location, "text": passage.text[:2500]})
+                citations.append({"id": i, "doc_id": passage.doc_id, "doc_name": passage.doc_name,
+                                  "page": passage.page, "location": location})
+    try:
+        answer, suggestions = cloud_ai.answer(question, sources, messages)
+    except cloud_ai.CloudAIError as exc:
+        return jsonify(error=str(exc)), 503
+
+    audit("CHAT_QUESTION", f"[{scope}] {question[:200]}")
+    return jsonify(answer=answer, citations=citations, suggestions=suggestions)
 
 
 # ----------------------------------------------------------------------------

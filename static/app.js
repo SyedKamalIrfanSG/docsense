@@ -16,6 +16,53 @@ const isPdf = (filename) => /\.pdf$/i.test(filename);
 const sourceUnitLabel = (filename) => /\.pdf$/i.test(filename) ? "Page" : /\.pptx$/i.test(filename) ? "Slide" : "Section";
 const api = (url, opts = {}) => fetch(url, { ...opts, headers: { "X-CSRF-Token": CSRF, ...(opts.headers || {}) } });
 function setStatus(msg, cls) { const el = $("upload-status"); el.textContent = msg; el.className = "status " + cls; }
+let chatHistory = [], chatScope = null, chatBusy = false;
+
+function resetChat() {
+  chatHistory = [];
+  $("chat-messages").innerHTML = '<p class="chat-empty">Ask anything. Select documents above to add relevant excerpts as context.</p>';
+  $("chat-status").textContent = "Free-only OpenRouter models · daily limits apply. Requires OPENROUTER_API_KEY.";
+  $("chat-status").className = "chat-status";
+}
+
+function syncChatScope(chosen) {
+  const key = chosen.map((d) => d.id).sort((a, b) => a - b).join(",");
+  if (chatScope === null && key) resetChat();
+  else if (chatScope !== null && key !== chatScope) resetChat();
+  chatScope = key;
+  $("chat-card").classList.remove("disabled");
+  $("chat-question").disabled = chatBusy;
+  $("chat-send").disabled = chatBusy;
+  $("chat-clear").disabled = chatBusy;
+}
+
+function addChatMessage(role, content, citations = [], suggestions = []) {
+  const empty = $("chat-messages").querySelector(".chat-empty");
+  if (empty) empty.remove();
+  const isUser = role === "user";
+  const citationHtml = citations.length
+    ? `<div class="chat-citations"><b>Sources:</b> ${citations.map((source) => {
+      const label = `${escapeHtml(source.doc_name)} · ${escapeHtml(source.location)}`;
+      if (isPdf(source.doc_name)) {
+        return `<button type="button" class="chat-source" data-view="${viewAttr({
+          doc_id: source.doc_id, page: source.page, highlights: [], title: source.doc_name,
+        })}">${label}</button>`;
+      }
+      return `<a class="chat-source" href="/documents/${source.doc_id}/download">${label}</a>`;
+    }).join(" · ")}</div>`
+    : "";
+  const suggestionHtml = !isUser && suggestions.length
+    ? `<div class="chat-suggestions"><b>Explore next:</b>${suggestions.map((suggestion) =>
+      `<button type="button" class="chat-suggestion" data-chat-suggestion="${escapeHtml(suggestion)}">${escapeHtml(suggestion)}</button>`
+    ).join("")}</div>`
+    : "";
+  $("chat-messages").insertAdjacentHTML("beforeend", `
+    <article class="chat-message ${isUser ? "user" : "assistant"}">
+      <b>${isUser ? "You" : "DocSense AI"}</b>
+      <p>${escapeHtml(content)}</p>${citationHtml}${suggestionHtml}
+    </article>`);
+  $("chat-messages").scrollTop = $("chat-messages").scrollHeight;
+}
 
 // ---------------------------------------------------------------- library
 async function loadDocs() {
@@ -76,12 +123,71 @@ function updateScope() {
   const on = chosen.length > 0;
   $("ask-card").classList.toggle("disabled", !on);
   ["question", "top-k", "ask-btn"].forEach((id) => ($(id).disabled = !on));
+  syncChatScope(chosen);
   const units = chosen.reduce((a, d) => a + d.pages, 0);
   loadSuggestions();
   $("scope").innerHTML = on
     ? `Searching in <b>${chosen.length}</b> of ${docs.length} document${docs.length === 1 ? "" : "s"} · ${units} source units`
     : "Select at least one document above to start asking questions.";
 }
+
+// ---------------------------------------------------------------- general AI chat
+$("chat-clear").addEventListener("click", resetChat);
+$("chat-messages").addEventListener("click", (e) => {
+  const suggestion = e.target.closest("[data-chat-suggestion]");
+  if (!suggestion || chatBusy) return;
+  $("chat-question").value = suggestion.dataset.chatSuggestion;
+  $("chat-form").requestSubmit();
+});
+$("chat-question").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    $("chat-form").requestSubmit();
+  }
+});
+$("chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const question = $("chat-question").value.trim();
+  if (!question || chatBusy) return;
+
+  const scopeAtRequest = Array.from(selected).sort((a, b) => a - b).join(",");
+  const docIdsAtRequest = Array.from(selected);
+  const priorHistory = chatHistory.slice();
+  addChatMessage("user", question);
+  $("chat-question").value = "";
+  $("chat-status").textContent = docIdsAtRequest.length
+    ? "Checking selected documents and preparing an answer..."
+    : "Preparing an answer...";
+  $("chat-status").className = "chat-status";
+  chatBusy = true;
+  syncChatScope(docs.filter((d) => selected.has(d.id)));
+  try {
+    const res = await api("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ doc_ids: docIdsAtRequest, question, history: priorHistory }),
+    });
+    const data = await res.json();
+    if (scopeAtRequest !== Array.from(selected).sort((a, b) => a - b).join(",")) return;
+    if (!res.ok) {
+      $("chat-status").textContent = data.error || "The chatbot could not answer.";
+      $("chat-status").className = "chat-status error";
+      return;
+    }
+    addChatMessage("assistant", data.answer, data.citations || [], data.suggestions || []);
+    chatHistory.push({ role: "user", content: question }, { role: "assistant", content: data.answer });
+    chatHistory = chatHistory.slice(-8);
+    $("chat-status").textContent = "Answered from general knowledge, with relevant selected-document context when available.";
+  } catch (err) {
+    if (scopeAtRequest === Array.from(selected).sort((a, b) => a - b).join(",")) {
+      $("chat-status").textContent = "Could not reach DocSense. Check your connection and try again.";
+      $("chat-status").className = "chat-status error";
+    }
+  } finally {
+    chatBusy = false;
+    syncChatScope(docs.filter((d) => selected.has(d.id)));
+  }
+});
 
 // ---------------------------------------------------------------- upload (one or many documents)
 dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("over"); });

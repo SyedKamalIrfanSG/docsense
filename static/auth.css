@@ -357,3 +357,59 @@ button.opt:disabled:not(.correct):not(.wrong) { opacity:.55; }
 .bar i { position:absolute; top:-15px; left:50%; transform:translateX(-50%); font-style:normal; font-size:.62rem; color:var(--muted); font-weight:600; }
 .chart-panel .chart { margin-bottom:26px; }
 @media (max-width:760px) { .two-col { grid-template-columns:1fr; } .quiz-summary .btn-ghost, .quiz-summary .btn-main { margin-left:0; } }
+
+/* ---------- responsive refinements ---------- */
+@media (max-width:760px) {
+  .topbar { align-items:flex-start; gap:8px 14px; padding:12px 20px; }
+  .topbar .brand { flex:0 0 100%; }
+  .topbar .nav-links { width:100%; justify-content:flex-start; gap:4px 16px; }
+  .topbar .nav-links a { display:inline-flex; align-items:center; min-height:40px; }
+  .topbar .nav-links form { display:flex; align-items:center; }
+  .topbar .btn-sm { min-height:40px; }
+  .wrap { padding:24px 18px 40px; }
+  .filters { align-items:stretch; }
+  .filters .inline-form { flex:1 1 100%; min-width:0; flex-wrap:wrap; }
+  .filters .inline-form input { flex:1 1 100%; width:100%; min-width:0; }
+  .filters > form:not(.inline-form) { display:flex; align-items:center; }
+  .hist-top { align-items:flex-start; flex-wrap:wrap; gap:8px; }
+  .hist-top time { flex-basis:100%; }
+  .hist-actions { flex-wrap:wrap; }
+  .quiz-summary { gap:8px; }
+  .quiz-summary > div { flex:1 1 140px; }
+  .quiz-summary .btn-ghost, .quiz-summary .btn-main { margin-left:0; }
+  .qdoc { flex-wrap:wrap; }
+  .qdoc-name { min-width:0; }
+  .qdoc-meta { flex:1 1 calc(100% - 28px); margin-left:28px; }
+  .settings { gap:14px; }
+  .settings .field { flex:1 1 180px; }
+  .settings .field select { width:100%; }
+  .timer-check { flex:1 1 100%; padding-bottom:0; }
+  .result-top { gap:20px; }
+  .result-text { min-width:0; }
+  .result-actions { align-items:stretch; }
+}
+@media (max-width:600px) {
+  .topbar { padding:10px 14px; }
+  .topbar .wordmark { font-size:1.2rem; }
+  .topbar .brand .pill { margin-left:8px; }
+  .topbar .nav-links { gap:2px 12px; }
+  .wrap { padding:18px 14px 32px; }
+  .page-title { margin-bottom:16px; font-size:clamp(1.4rem,5vw,1.7rem); }
+  .panel { padding:16px; border-radius:12px; }
+  .legal { padding:22px 18px; }
+  .hist-card { padding:14px; }
+  .brand-panel { padding:20px 18px; }
+  .hero { font-size:1.48rem; }
+  .form-panel { padding:20px 18px 16px; }
+  .form-wrap h1 { font-size:1.7rem; }
+  .form-wrap .sub { margin-bottom:20px; }
+  .row-between { align-items:flex-start; flex-wrap:wrap; }
+  .viewer { padding:0; }
+  .viewer-dialog { height:100vh; height:100dvh; max-height:100dvh; border-radius:0; }
+  .viewer-bar { gap:8px; padding:10px 12px; }
+  .viewer-body { padding:12px; }
+  button.mini-btn, button.src-btn, button.icon-btn, .act { min-height:40px; }
+  button.icon-btn { min-width:40px; }
+  .btn-main.auto { min-height:44px; }
+  button.opt { min-height:52px; }
+}
