@@ -11,6 +11,7 @@
       {% if search %}<a class="btn-ghost" href="{{ url_for('history_page') }}">Clear</a>{% endif %}
     </form>
     {% if total %}
+    <a class="btn-main auto outline" href="{{ url_for('history_export', q=search) }}">Export PDF</a>
     <form method="post" action="{{ url_for('history_clear') }}" onsubmit="return confirm('Delete ALL your saved answers?');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="act danger" type="submit">Clear all</button>
@@ -22,7 +23,7 @@
   {% for h in items %}
   <article class="hist-card">
     <div class="hist-top">
-      <span class="badge qt-{{ h.qtype }}">{{ h.qtype }}</span>
+      <span><span class="badge qt-{{ h.qtype }}">{{ h.qtype }}</span>{% if h.feedback == 1 %} <span title="You marked this helpful">👍</span>{% elif h.feedback == -1 %} <span title="You marked this not helpful">👎</span>{% endif %}</span>
       <time>{{ h.created_at }}</time>
     </div>
     <h3 class="hist-q">{{ h.question }}</h3>
@@ -33,9 +34,9 @@
     </div>
     <div class="hist-actions">
       {% if h.view %}
-        <button type="button" class="mini-btn primary" data-view='{{ h.view|tojson }}'>View in PDF</button>
+        <button type="button" class="mini-btn primary" data-view='{{ h.view|tojson }}'>{{ 'View in PDF' if h.view.is_pdf else 'Download source' }}</button>
       {% else %}
-        <span class="muted">PDF no longer available</span>
+        <span class="muted">Source document no longer available</span>
       {% endif %}
       <form method="post" action="{{ url_for('history_delete', history_id=h.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

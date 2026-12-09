@@ -1,11 +1,13 @@
 """
-app.py  -  DocSense: Flask server (PDF Question Answering, login / registration, admin panel).
+app.py  -  DocSense: Flask server (document Question Answering, login / registration, admin panel).
 
 Run:   python app.py
 Open:  http://127.0.0.1:5000
 """
 
+import csv
 import functools
+import io
 import json
 import math
 import os
@@ -15,12 +17,13 @@ import uuid
 from datetime import timedelta
 
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template,
-                   request, session, url_for)
+                   request, send_file, session, url_for)
 from markupsafe import escape
 
 import db
 from pdf_viewer import render_page
-from qa_engine import PDFDocument, PDFExtractionError, SearchIndex
+from qa_engine import Document, DocumentExtractionError, SearchIndex
+from quiz_engine import ALL_TYPES, TYPE_LABELS, build_quiz, suggestions as make_suggestions
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -45,11 +48,11 @@ def _load_secret_key() -> str:
 app.secret_key = os.environ.get("SECRET_KEY") or _load_secret_key()
 db.init_db()
 
-PDF_CACHE = {}          # doc_id -> PDFDocument      (parsed lazily, survives only while the server runs)
+DOCUMENT_CACHE = {}     # doc_id -> Document (parsed lazily, survives only while the server runs)
 INDEX_CACHE = {}        # (user_id, (doc ids...)) -> SearchIndex
 MAX_INDEXES = 30
 MAX_DOCS_PER_USER = 20
-API_PREFIXES = ("/upload", "/ask", "/documents", "/page_image", "/history/recent")
+API_PREFIXES = ("/upload", "/ask", "/documents", "/page_image", "/history/recent", "/feedback", "/suggestions", "/quiz/start", "/quiz/api")
 
 
 def is_api() -> bool:
@@ -253,15 +256,17 @@ def stored_path(row) -> str:
 
 
 def doc_json(row) -> dict:
+    extension = os.path.splitext(row["filename"])[1].lower()
+    unit_label = {"pdf": "Page", "pptx": "Slide"}.get(extension.lstrip("."), "Section")
     return {"id": row["id"], "filename": row["filename"], "pages": row["pages"],
-            "words": row["words"], "uploaded_at": row["uploaded_at"]}
+            "words": row["words"], "uploaded_at": row["uploaded_at"], "unit_label": unit_label}
 
 
-def load_pdf(row) -> PDFDocument:
-    doc = PDF_CACHE.get(row["id"])
+def load_document(row) -> Document:
+    doc = DOCUMENT_CACHE.get(row["id"])
     if doc is None:
-        doc = PDFDocument(row["id"], stored_path(row), row["filename"])
-        PDF_CACHE[row["id"]] = doc
+        doc = Document(row["id"], stored_path(row), row["filename"])
+        DOCUMENT_CACHE[row["id"]] = doc
     return doc
 
 
@@ -269,7 +274,7 @@ def get_index(user_id, rows) -> SearchIndex:
     key = (user_id, tuple(sorted(r["id"] for r in rows)))
     index = INDEX_CACHE.get(key)
     if index is None:
-        index = SearchIndex([load_pdf(r) for r in rows])
+        index = SearchIndex([load_document(r) for r in rows])
         if len(INDEX_CACHE) >= MAX_INDEXES:
             INDEX_CACHE.pop(next(iter(INDEX_CACHE)))
         INDEX_CACHE[key] = index
@@ -277,7 +282,7 @@ def get_index(user_id, rows) -> SearchIndex:
 
 
 def forget_document(doc_id):
-    PDF_CACHE.pop(doc_id, None)
+    DOCUMENT_CACHE.pop(doc_id, None)
     for k in [k for k in INDEX_CACHE if doc_id in k[1]]:
         INDEX_CACHE.pop(k, None)
 
@@ -304,21 +309,22 @@ def documents():
 @app.route("/upload", methods=["POST"])
 @login_required
 def upload():
-    file = request.files.get("pdf")
+    file = request.files.get("document") or request.files.get("pdf")
     if file is None or file.filename == "":
-        return jsonify(error="Please choose a PDF file."), 400
+        return jsonify(error="Please choose a document file."), 400
     file.filename = os.path.basename(file.filename.replace("\\", "/"))       # keep only the file name
-    if not file.filename.lower().endswith(".pdf"):
-        return jsonify(error=f"{file.filename}: only .pdf files are supported."), 400
+    extension = os.path.splitext(file.filename)[1].lower()
+    if extension not in {".pdf", ".docx", ".pptx", ".txt"}:
+        return jsonify(error=f"{file.filename}: supported formats are PDF, Word (.docx), PowerPoint (.pptx), and text (.txt)."), 400
     if len(db.list_documents(g.user["id"])) >= MAX_DOCS_PER_USER:
-        return jsonify(error=f"You can store at most {MAX_DOCS_PER_USER} PDFs. Delete one first."), 400
+        return jsonify(error=f"You can store at most {MAX_DOCS_PER_USER} documents. Delete one first."), 400
 
-    stored = uuid.uuid4().hex + ".pdf"
+    stored = uuid.uuid4().hex + extension
     path = os.path.join(UPLOAD_DIR, stored)
     file.save(path)
     try:
-        doc = PDFDocument(0, path, file.filename)          # validates the PDF and extracts text
-    except PDFExtractionError as exc:
+        doc = Document(0, path, file.filename)
+    except DocumentExtractionError as exc:
         os.remove(path)
         return jsonify(error=f"{file.filename}: {exc}"), 422
     except Exception as exc:
@@ -327,9 +333,18 @@ def upload():
 
     doc_id = db.add_document(g.user["id"], file.filename, stored, doc.total_pages, doc.word_count)
     doc.doc_id = doc_id
-    PDF_CACHE[doc_id] = doc
-    audit("UPLOAD_PDF", f"{file.filename} ({doc.total_pages} pages)")
+    DOCUMENT_CACHE[doc_id] = doc
+    audit("UPLOAD_DOCUMENT", f"{file.filename} ({doc.total_pages} source units)")
     return jsonify(document=doc_json(db.get_document(doc_id, g.user["id"])))
+
+
+@app.route("/documents/<int:doc_id>/download")
+@login_required
+def download_document(doc_id):
+    row = db.get_document(doc_id, g.user["id"])
+    if row is None:
+        abort(404)
+    return send_file(stored_path(row), as_attachment=True, download_name=row["filename"])
 
 
 @app.route("/documents/<int:doc_id>/delete", methods=["POST"])
@@ -341,7 +356,7 @@ def delete_document(doc_id):
     db.delete_document(doc_id, g.user["id"])
     remove_file(row)
     forget_document(doc_id)
-    audit("DELETE_PDF", row["filename"])
+    audit("DELETE_DOCUMENT", row["filename"])
     return jsonify(ok=True)
 
 
@@ -386,20 +401,20 @@ def ask():
     if len(question) < 2:
         return jsonify(error="Please type a question."), 400
 
-    rows = db.get_documents(g.user["id"], ids)            # only the user's own PDFs
+    rows = db.get_documents(g.user["id"], ids)            # only the user's own documents
     if not rows:
         return jsonify(error="Select at least one document to search."), 400
     try:
         index = get_index(g.user["id"], rows)
-        result = index.ask(question, top_k=top_k)
-    except (PDFExtractionError, OSError) as exc:
+        result = index.ask(question, top_k=top_k, correct=not data.get("exact"))
+    except (DocumentExtractionError, OSError) as exc:
         return jsonify(error=f"Could not read a document: {exc}"), 500
 
     scope = ", ".join(r["filename"] for r in rows)
     if not result.found:
         audit("ASK_QUESTION", f"[{scope}] {question[:200]} (no answer)")
         db.add_history(g.user["id"], question, result.qtype, "No relevant answer was found.", "[]", scope, 0)
-        return jsonify(found=False, qtype=result.qtype,
+        return jsonify(found=False, qtype=result.qtype, corrected=result.corrected, fixes=result.fixes,
                        message="I couldn't find anything relevant in the selected documents. Try different keywords.")
 
     terms = result.terms
@@ -411,11 +426,12 @@ def ask():
             seen.add(k)
             evidence.append({"doc_id": e.doc_id, "doc_name": e.doc_name, "page": e.page, "hl": e.hl})
     audit("ASK_QUESTION", f"[{scope}] {question[:200]} ({result.qtype})")
-    db.add_history(g.user["id"], question, result.qtype, answer_plain(result),
-                   json.dumps(evidence), scope, round(result.confidence * 100, 1))
+    history_id = db.add_history(g.user["id"], question, result.qtype, answer_plain(result),
+                                json.dumps(evidence), scope, round(result.confidence * 100, 1))
 
     return jsonify(
-        found=True, qtype=result.qtype, qtype_label=result.label,
+        found=True, qtype=result.qtype, qtype_label=result.label, history_id=history_id,
+        original=result.original, corrected=result.corrected, fixes=result.fixes, expanded=result.expanded,
         confidence=round(result.confidence * 100, 1),
         sentences=[element_json(e, terms) for e in result.sentences],
         intro=element_json(result.intro, terms) if result.intro else None,
@@ -441,6 +457,8 @@ def page_image():
     row = db.get_document(doc_id, g.user["id"])
     if row is None:
         return jsonify(error="Document not found (it may have been deleted)."), 404
+    if not row["filename"].lower().endswith(".pdf"):
+        return jsonify(error="Page highlighting is available for PDF files only. Download the original document instead."), 415
     highlights = [str(h)[:1200] for h in (data.get("highlights") or [])[:12] if h]
     try:
         png, total, page_used, hits = render_page(stored_path(row), page, highlights, scale)
@@ -468,8 +486,9 @@ def history_page():
             ev = json.loads(h["evidence"] or "[]")
         except ValueError:
             ev = []
-        ev = [e for e in ev if e["doc_id"] in existing]          # only PDFs that still exist
+        ev = [e for e in ev if e["doc_id"] in existing]          # only documents that still exist
         h["view"] = ({"doc_id": ev[0]["doc_id"], "page": ev[0]["page"], "title": ev[0]["doc_name"],
+                      "is_pdf": ev[0]["doc_name"].lower().endswith(".pdf"),
                       "highlights": [e["hl"] for e in ev if e["doc_id"] == ev[0]["doc_id"]]} if ev else None)
     return render_template("history.html", items=rows, total=total, page=page,
                            pages=max(math.ceil(total / per_page), 1), search=search)
@@ -500,6 +519,275 @@ def history_clear():
 
 
 # ----------------------------------------------------------------------------
+# Feedback (thumbs up / down), suggestions, history export
+# ----------------------------------------------------------------------------
+@app.route("/feedback", methods=["POST"])
+@login_required
+def feedback():
+    data = request.get_json(silent=True) or {}
+    try:
+        hid, value = int(data.get("history_id")), int(data.get("value", 0))
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid request."), 400
+    if not db.set_feedback(g.user["id"], hid, value):
+        return jsonify(error="Answer not found."), 404
+    return jsonify(ok=True, value=value)
+
+
+SUGGEST_CACHE = {}
+
+
+@app.route("/suggestions")
+@login_required
+def suggestions_route():
+    """Questions the uploaded documents can answer: 'Try asking' chips + auto-complete list."""
+    try:
+        ids = [int(i) for i in request.args.get("ids", "").split(",") if i.strip()]
+    except ValueError:
+        return jsonify(error="Invalid request."), 400
+    rows = db.get_documents(g.user["id"], ids)
+    if not rows:
+        return jsonify(try_asking=[], autocomplete=[])
+    key = tuple(sorted(r["id"] for r in rows))
+    if key not in SUGGEST_CACHE:
+        picks, allq = make_suggestions([load_document(r) for r in rows], n=6)
+        if len(SUGGEST_CACHE) > 60:
+            SUGGEST_CACHE.pop(next(iter(SUGGEST_CACHE)))
+        SUGGEST_CACHE[key] = {"try_asking": list(picks), "autocomplete": allq}
+    return jsonify(**SUGGEST_CACHE[key])
+
+
+@app.route("/history/export.pdf")
+@login_required
+def history_export():
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors
+    from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
+    import html as _html
+
+    search = request.args.get("q", "").strip()
+    rows, _ = db.list_history(g.user["id"], search, 1, 300)
+    esc = lambda t: _html.escape(str(t or "")).replace("\n", "<br/>")
+    purple, ink, muted = colors.HexColor("#7050DB"), colors.HexColor("#242139"), colors.HexColor("#6B6785")
+    title = ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=20, textColor=ink, spaceAfter=2)
+    sub = ParagraphStyle("s", fontName="Helvetica", fontSize=9, textColor=muted, spaceAfter=10)
+    qst = ParagraphStyle("q", fontName="Helvetica-Bold", fontSize=11.5, textColor=ink, spaceBefore=10, spaceAfter=3, leading=15)
+    ans = ParagraphStyle("a", fontName="Helvetica", fontSize=10, textColor=ink, leading=14, leftIndent=8, borderPadding=(4, 4, 4, 8))
+    meta = ParagraphStyle("m", fontName="Helvetica-Oblique", fontSize=8, textColor=muted, spaceBefore=3, leftIndent=8)
+    story = [Paragraph("DocSense", ParagraphStyle("b", fontName="Helvetica-Bold", fontSize=11, textColor=purple)),
+             Paragraph("My saved answers", title),
+             Paragraph(esc(f"{g.user['name']}  |  {len(rows)} answer(s)  |  exported {db.now()}"), sub),
+             HRFlowable(width="100%", thickness=1, color=purple, spaceAfter=4)]
+    if not rows:
+        story.append(Paragraph("No saved answers yet.", sub))
+    for h in rows:
+        story += [Paragraph(esc(h["question"]), qst),
+                  Paragraph(esc(h["answer"]), ans),
+                  Paragraph(esc(f"{h['qtype'].title()}  |  {h['created_at']}  |  Searched: {h['scope'] or '-'}"), meta)]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm, bottomMargin=16 * mm,
+                      title="DocSense - my saved answers", author=g.user["name"]).build(story)
+    audit("EXPORT_HISTORY", f"{len(rows)} answers")
+    return Response(buf.getvalue(), mimetype="application/pdf",
+                    headers={"Content-Disposition": "attachment; filename=docsense-my-answers.pdf"})
+
+
+# ----------------------------------------------------------------------------
+# Quiz master
+# ----------------------------------------------------------------------------
+def public_question(q):
+    """What the browser may see BEFORE answering (no correct answer, no explanation)."""
+    return {"id": q["id"], "type": q["type"], "type_label": q["type_label"], "prompt": q["prompt"], "options": q["options"]}
+
+
+def quiz_or_404(quiz_id):
+    quiz = db.get_quiz(quiz_id, g.user["id"])
+    if quiz is None:
+        return None, (jsonify(error="Quiz not found."), 404)
+    return quiz, None
+
+
+@app.route("/quiz")
+@login_required
+def quiz_page():
+    return render_template("quiz.html", summary=db.quiz_summary(g.user["id"]), type_labels=TYPE_LABELS, all_types=ALL_TYPES)
+
+
+@app.route("/quiz/start", methods=["POST"])
+@login_required
+def quiz_start():
+    data = request.get_json(silent=True) or {}
+    try:
+        count = min(max(int(data.get("count", 10)), 3), 25)
+        ids = [int(i) for i in (data.get("doc_ids") or [])]
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid request."), 400
+    timed = bool(data.get("timed"))
+
+    retry_of = data.get("retry_of")
+    if retry_of:                                              # "practise my mistakes": re-use the wrong questions
+        old, err = quiz_or_404(int(retry_of))
+        if err:
+            return err
+        answers = json.loads(old["answers"] or "{}")
+        qs = [q for q in json.loads(old["questions"]) if answers.get(str(q["id"])) != q["answer"]]
+        if not qs:
+            return jsonify(error="You answered everything correctly. Nothing to practise!"), 400
+        for i, q in enumerate(qs):
+            q["id"] = i
+        scope, note = old["scope"], ""
+    else:
+        rows = db.get_documents(g.user["id"], ids)
+        if not rows:
+            return jsonify(error="Select at least one document for the quiz."), 400
+        try:
+            docs = [load_document(r) for r in rows]
+        except (DocumentExtractionError, OSError) as exc:
+            return jsonify(error=f"Could not read a document: {exc}"), 500
+        qs, note = build_quiz(docs, count=count, types=data.get("types"))
+        if not qs:
+            return jsonify(error="No quiz questions could be created from these documents. Try a document with definitions and lists."), 422
+        scope = ", ".join(r["filename"] for r in rows)
+
+    quiz_id = db.create_quiz(g.user["id"], scope, json.dumps(qs), len(qs), timed)
+    audit("QUIZ_START", f"{len(qs)} questions from [{scope}]" + (" (practice mistakes)" if retry_of else ""))
+    return jsonify(quiz_id=quiz_id, total=len(qs), timed=timed, note=note, scope=scope,
+                   questions=[public_question(q) for q in qs])
+
+
+@app.route("/quiz/api/<int:quiz_id>/answer", methods=["POST"])
+@login_required
+def quiz_answer(quiz_id):
+    quiz, err = quiz_or_404(quiz_id)
+    if err:
+        return err
+    if quiz["status"] != "active":
+        return jsonify(error="This quiz is already finished."), 400
+    data = request.get_json(silent=True) or {}
+    questions = json.loads(quiz["questions"])
+    try:
+        qid, choice = int(data.get("qid")), int(data.get("choice", -1))
+        q = questions[qid]
+    except (TypeError, ValueError, IndexError):
+        return jsonify(error="Invalid question."), 400
+    answers = json.loads(quiz["answers"] or "{}")
+    if str(qid) not in answers:                               # the first answer counts; it cannot be changed
+        answers[str(qid)] = choice if 0 <= choice < len(q["options"]) else -1
+        db.save_quiz_answers(quiz_id, json.dumps(answers))
+    chosen = answers[str(qid)]
+    score = sum(1 for k, v in answers.items() if questions[int(k)]["answer"] == v)
+    return jsonify(correct=(chosen == q["answer"]), chosen=chosen, answer_index=q["answer"], explain=q["explain"],
+                   source=q["source"], score=score)
+
+
+@app.route("/quiz/api/<int:quiz_id>/finish", methods=["POST"])
+@login_required
+def quiz_finish(quiz_id):
+    quiz, err = quiz_or_404(quiz_id)
+    if err:
+        return err
+    questions, answers = json.loads(quiz["questions"]), json.loads(quiz["answers"] or "{}")
+    score = sum(1 for q in questions if answers.get(str(q["id"])) == q["answer"])
+    if quiz["status"] == "active":
+        db.finish_quiz(quiz_id, score)
+        audit("QUIZ_FINISHED", f"{score}/{len(questions)} ({round(100 * score / len(questions))}%) on [{quiz['scope']}]")
+    review = [{"id": q["id"], "type_label": q["type_label"], "prompt": q["prompt"], "options": q["options"],
+               "answer_index": q["answer"], "chosen": answers.get(str(q["id"]), -1), "explain": q["explain"], "source": q["source"]}
+              for q in questions]
+    return jsonify(score=score, total=len(questions), percent=round(100 * score / len(questions)), review=review,
+                   quiz_id=quiz_id, summary=db.quiz_summary(g.user["id"]))
+
+
+@app.route("/quiz/history")
+@login_required
+def quiz_history():
+    page = max(request.args.get("page", 1, type=int), 1)
+    rows, total = db.list_quizzes(g.user["id"], page, 8)
+    for r in rows:
+        qs, ans = json.loads(r["questions"]), json.loads(r["answers"] or "{}")
+        r["percent"] = round(100 * r["score"] / r["total"]) if r["total"] else 0
+        r["items"] = [{"prompt": q["prompt"], "correct": ans.get(str(q["id"])) == q["answer"],
+                       "right": q["options"][q["answer"]],
+                       "yours": q["options"][ans[str(q["id"])]] if ans.get(str(q["id"]), -1) >= 0 else "(no answer)"} for q in qs]
+    return render_template("quiz_history.html", items=rows, total=total, page=page, pages=max(math.ceil(total / 8), 1),
+                           summary=db.quiz_summary(g.user["id"]))
+
+
+@app.route("/quiz/<int:quiz_id>/delete", methods=["POST"])
+@login_required
+def quiz_delete(quiz_id):
+    if db.delete_quiz(g.user["id"], quiz_id):
+        flash("Quiz removed from your history.", "success")
+    return redirect(request.referrer or url_for("quiz_history"))
+
+
+# ----------------------------------------------------------------------------
+# My account: profile, change password, delete account
+# ----------------------------------------------------------------------------
+@app.route("/account")
+@login_required
+def account():
+    return render_template("account.html", docs=len(db.list_documents(g.user["id"])),
+                           summary=db.quiz_summary(g.user["id"]))
+
+
+@app.route("/account/name", methods=["POST"])
+@login_required
+def account_name():
+    name = request.form.get("name", "").strip()
+    if len(name) < 2 or len(name) > 80:
+        flash("Please enter your full name (2 to 80 characters).", "error")
+    else:
+        db.set_name(g.user["id"], name)
+        audit("PROFILE_UPDATED", f"Name changed to {name}")
+        flash("Your name has been updated.", "success")
+    return redirect(url_for("account"))
+
+
+@app.route("/account/password", methods=["POST"])
+@login_required
+def account_password():
+    current, new, confirm = (request.form.get(k, "") for k in ("current", "new", "confirm"))
+    if not db.verify_password(g.user, current):
+        audit("PASSWORD_CHANGE_FAILED", "Wrong current password")
+        flash("Your current password is not correct.", "error")
+    elif len(new) < 8 or not re.search(r"[A-Za-z]", new) or not re.search(r"\d", new):
+        flash("New password must be at least 8 characters and contain a letter and a number.", "error")
+    elif new != confirm:
+        flash("The new passwords do not match.", "error")
+    elif new == current:
+        flash("Please choose a password that is different from the current one.", "error")
+    else:
+        db.set_password(g.user["id"], new)
+        audit("PASSWORD_CHANGED", "User changed their own password")
+        flash("Password changed successfully.", "success")
+    return redirect(url_for("account"))
+
+
+@app.route("/account/delete", methods=["POST"])
+@login_required
+def account_delete():
+    if g.user["role"] == "admin":
+        flash("Administrator accounts cannot be deleted here.", "error")
+        return redirect(url_for("account"))
+    if not db.verify_password(g.user, request.form.get("password", "")) or request.form.get("confirm", "").strip().upper() != "DELETE":
+        flash("Type DELETE and your correct password to delete your account.", "error")
+        return redirect(url_for("account"))
+    uid, email = g.user["id"], g.user["email"]
+    for d in db.list_documents(uid):
+        remove_file(d)
+        forget_document(d["id"])
+    audit("ACCOUNT_DELETED_SELF", f"{email} deleted their own account")
+    db.delete_user_content(uid)
+    db.delete_user(uid)
+    session.clear()
+    flash("Your account and all your data were deleted.", "success")
+    return redirect(url_for("login"))
+
+
+# ----------------------------------------------------------------------------
 # Admin panel
 # ----------------------------------------------------------------------------
 def make_temp_password() -> str:
@@ -515,8 +803,10 @@ def make_temp_password() -> str:
 @admin_required
 def admin_dashboard():
     search = request.args.get("q", "").strip()
+    activity = db.activity_by_day(7)
+    peak = max([1] + [max(a["logins"], a["questions"], a["quizzes"]) for a in activity])
     return render_template("admin_users.html", users=db.list_users(search), stats=db.stats(),
-                           search=search, pending=db.pending_resets())
+                           search=search, pending=db.pending_resets(), activity=activity, peak=peak)
 
 
 @app.route("/admin/users/<int:user_id>/<action>", methods=["POST"])
@@ -551,6 +841,31 @@ def admin_user_action(user_id, action):
     else:
         abort(400)
     return redirect(request.referrer or url_for("admin_dashboard"))
+
+
+@app.route("/admin/feedback")
+@admin_required
+def admin_feedback():
+    return render_template("admin_feedback.html", fb=db.feedback_stats())
+
+
+def _csv_safe(v):
+    v = "" if v is None else str(v)
+    return "'" + v if v[:1] in ("=", "+", "-", "@") else v          # stops spreadsheet formula injection
+
+
+@app.route("/admin/logs/export.csv")
+@admin_required
+def admin_logs_export():
+    rows = db.all_logs(request.args.get("action", ""), request.args.get("q", "").strip())
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Date & time", "User", "Action", "Details", "IP address"])
+    for r in rows:
+        w.writerow([r["created_at"], _csv_safe(r["user_email"]), r["action"], _csv_safe(r["details"]), r["ip_address"]])
+    audit("EXPORT_AUDIT_LOG", f"{len(rows)} rows")
+    return Response("\ufeff" + out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=docsense-audit-log.csv"})
 
 
 @app.route("/admin/logs")

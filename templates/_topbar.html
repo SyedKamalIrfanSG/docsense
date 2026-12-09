@@ -1,14 +1,16 @@
 <nav class="topbar">
-  <a class="brand" href="{{ url_for('index') }}"><span class="wordmark">DocSense</span><span class="pill">PDF ASSISTANT</span></a>
+  <a class="brand" href="{{ url_for('index') }}"><span class="wordmark">DocSense</span><span class="pill">DOCUMENT ASSISTANT</span></a>
   <div class="nav-links">
     {% if current_user %}
       <a href="{{ url_for('index') }}">Home</a>
+      <a href="{{ url_for('quiz_page') }}">Quiz Master</a>
       <a href="{{ url_for('history_page') }}">My History</a>
       {% if current_user.role == 'admin' %}
         <a href="{{ url_for('admin_dashboard') }}">Users</a>
         <a href="{{ url_for('admin_logs') }}">Audit Logs</a>
+        <a href="{{ url_for('admin_feedback') }}">Feedback</a>
       {% endif %}
-      <span class="who">{{ current_user.name }}{% if current_user.role == 'admin' %}<em>ADMIN</em>{% endif %}</span>
+      <a class="who" href="{{ url_for('account') }}" title="My account">{{ current_user.name }}{% if current_user.role == 'admin' %}<em>ADMIN</em>{% endif %}</a>
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn-sm">Log out</button>

@@ -41,6 +41,10 @@ const Viewer = (() => {
   }
 
   function open(opts) {
+    if (!/\.pdf$/i.test(opts.title || "")) {
+      window.location.assign(`/documents/${opts.doc_id}/download`);
+      return;
+    }
     st = { docId: opts.doc_id, page: opts.page || 1, total: 1, hl: (opts.highlights || []).filter(Boolean), zoom: 1, title: opts.title || "Document" };
     $("v-title").textContent = st.title;
     root.hidden = false; document.body.classList.add("no-scroll");

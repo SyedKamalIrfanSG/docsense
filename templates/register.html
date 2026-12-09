@@ -1,10 +1,10 @@
 {% extends "auth_base.html" %}
 {% block title %}Create account{% endblock %}
-{% block headline %}A smarter way to<br>read every PDF.{% endblock %}
+{% block headline %}A smarter way to<br>read every document.{% endblock %}
 {% block form %}
 <p class="eyebrow">Start your next chapter</p>
 <h1>Create your account</h1>
-<p class="sub">Your next answer is already in your PDF.</p>
+<p class="sub">Your next answer is already in your documents.</p>
 
 <form method="post" class="auth-form" data-loading autocomplete="on">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -1,10 +1,10 @@
 """
 qa_engine.py
 ------------
-Core logic of the PDF Question Answering system (no AI API needed).
+Core logic of the DocSense document Question Answering system (no AI API needed).
 
 Pipeline
-    PDF(s) --> text per page --> clean --> sentences --> overlapping chunks
+    Documents --> text by source unit --> clean --> sentences --> overlapping chunks
            --> ONE TF-IDF matrix over all chunks of all selected PDFs
     Question --> detect type (definition / comparison / list / explanation)
              --> TF-IDF vector --> cosine similarity with every chunk
@@ -12,6 +12,9 @@ Pipeline
              --> answer shaped according to the question type
 """
 
+import difflib
+import json
+import os
 import re
 from collections import namedtuple
 from dataclasses import dataclass, field
@@ -25,6 +28,7 @@ BULLET = "\u2022"
 
 # split after . ! ?  (when a new sentence starts)  and before every bullet "• "
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[\u2022])|\s+(?=\u2022\s)")
+SUBJECT_CUE = re.compile(r"\b(is|are|refers to|means|is called|is known as|is defined as|consists of)\b", re.IGNORECASE)
 DEFINITION_CUES = re.compile(
     r"\b(is a|is an|is the|are the|are a|refers to|is defined as|defined as|"
     r"means|can be defined|is called|known as|consists of)\b", re.IGNORECASE)
@@ -47,8 +51,11 @@ LIST_NOUNS = (r"(?:advantages?|disadvantages?|benefits?|drawbacks?|merits?|demer
               r"methods|layers|services|issues|limitations)")
 
 
-class PDFExtractionError(Exception):
-    """Raised when a PDF cannot be read or has no extractable text."""
+class DocumentExtractionError(Exception):
+    """Raised when a supported document cannot be read or has no extractable text."""
+
+
+PDFExtractionError = DocumentExtractionError
 
 
 # ----------------------------------------------------------------------------
@@ -97,6 +104,10 @@ class QAResult:
     columns: list = field(default_factory=list)     # comparison: [{"title":..., "items":[Element]}]
     direct: list = field(default_factory=list)      # comparison: sentences mentioning both
     terms: list = field(default_factory=list)
+    original: str = ""                                # what the user typed
+    corrected: object = None                        # corrected question (None = no change)
+    fixes: list = field(default_factory=list)       # [(typed_word, corrected_word)]
+    expanded: list = field(default_factory=list)    # synonym / abbreviation words that were added
 
     @property
     def label(self):
@@ -244,43 +255,190 @@ def split_enumeration(tail: str) -> list:
 
 
 # ----------------------------------------------------------------------------
-# PDF reading
+# Synonyms / abbreviations  (editable: synonyms.json)
 # ----------------------------------------------------------------------------
-def extract_pages(path: str):
-    """Return ([(page_number, cleaned_text), ...], total_page_count)."""
+def _load_synonyms() -> dict:
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "synonyms.json")
+    groups = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            groups = json.load(f).get("groups", [])
+    except (OSError, ValueError):
+        pass
+    index = {}
+    for group in groups:
+        words = [str(w).lower().strip() for w in group if str(w).strip()]
+        for w in words:
+            index.setdefault(w, []).extend(o for o in words if o != w)
+    return index
+
+
+SYN_INDEX = _load_synonyms()
+
+
+def expand_synonyms(question: str) -> list:
+    """Extra words to search for: 'what is an OS' -> ['operating', 'system']."""
+    ql = " " + re.sub(r"[^a-z0-9/\- ]", " ", question.lower()) + " "
+    extra = []
+    for phrase, others in SYN_INDEX.items():
+        if f" {phrase} " in ql:
+            extra += [o for o in others if f" {o} " not in ql]
+    return list(dict.fromkeys(extra))
+
+
+# words that are normal in questions and must never be "corrected"
+_NEVER_FIX = set(QUESTION_WORDS) | {
+    "advantage", "advantages", "disadvantage", "disadvantages", "benefit", "benefits", "drawback", "drawbacks",
+    "types", "kinds", "categories", "features", "feature", "characteristics", "components", "steps", "stages",
+    "functions", "goals", "examples", "conditions", "applications", "properties", "principles", "techniques",
+    "methods", "layers", "services", "issues", "limitations", "between", "difference", "differences", "compare",
+    "summary", "summarize", "overview", "purpose", "importance", "working", "example", "uses", "need"}
+
+
+# ----------------------------------------------------------------------------
+# Document reading
+# ----------------------------------------------------------------------------
+def _extract_pdf_units(path: str):
     try:
         reader = PdfReader(path)
         if reader.is_encrypted:
             try:
                 reader.decrypt("")
             except Exception:
-                raise PDFExtractionError("This PDF is password-protected.")
-        pages = []
+                raise DocumentExtractionError("This PDF is password-protected.")
+        units = []
         for i, page in enumerate(reader.pages, start=1):
             cleaned = clean_text(page.extract_text() or "")
             if cleaned:
-                pages.append((i, cleaned))
+                units.append((i, cleaned))
         total = len(reader.pages)
-    except PDFExtractionError:
+    except DocumentExtractionError:
         raise
     except Exception as exc:
-        raise PDFExtractionError(f"Could not read the PDF: {exc}")
-    if not pages:
-        raise PDFExtractionError("No text found. The PDF may be a scanned image (needs OCR).")
-    return pages, total
+        raise DocumentExtractionError(f"Could not read the PDF: {exc}")
+    if not units:
+        raise DocumentExtractionError("No text found. The PDF may be a scanned image (needs OCR).")
+    return units, total
 
 
-class PDFDocument:
-    """One uploaded PDF: its cleaned pages and the sentences of every page."""
+def _extract_word_units(path: str):
+    try:
+        from docx import Document as WordFile
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+
+        word = WordFile(path)
+        sections = [[]]
+        has_headings = False
+        for block in word.element.body.iterchildren():
+            if block.tag.endswith("}p"):
+                paragraph = Paragraph(block, word)
+                text = paragraph.text.strip()
+                if not text:
+                    continue
+                style = paragraph.style.name if paragraph.style else ""
+                if style.startswith("Heading"):
+                    has_headings = True
+                    if sections[-1]:
+                        sections.append([])
+                sections[-1].append(text)
+            elif block.tag.endswith("}tbl"):
+                table = Table(block, word)
+                for row in table.rows:
+                    text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+                    if text:
+                        sections[-1].append(text)
+    except ImportError as exc:
+        raise DocumentExtractionError("Word document support requires python-docx. Install the project requirements.") from exc
+    except Exception as exc:
+        raise DocumentExtractionError(f"Could not read the Word document: {exc}") from exc
+
+    if not has_headings:
+        sections = [[text for section in sections for text in section]]
+    units = [(i, clean_text("\n".join(section))) for i, section in enumerate(sections, start=1)]
+    units = [(i, text) for i, text in units if text]
+    if not units:
+        raise DocumentExtractionError("No text found in the Word document.")
+    return units, len(units)
+
+
+def _extract_powerpoint_units(path: str):
+    try:
+        from pptx import Presentation
+
+        presentation = Presentation(path)
+        units = []
+        for i, slide in enumerate(presentation.slides, start=1):
+            parts = []
+            for shape in slide.shapes:
+                if shape.has_text_frame and shape.text.strip():
+                    parts.append(shape.text.strip())
+                if shape.has_table:
+                    for row in shape.table.rows:
+                        text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+                        if text:
+                            parts.append(text)
+            text = clean_text("\n".join(parts))
+            if text:
+                units.append((i, text))
+    except ImportError as exc:
+        raise DocumentExtractionError("PowerPoint support requires python-pptx. Install the project requirements.") from exc
+    except Exception as exc:
+        raise DocumentExtractionError(f"Could not read the PowerPoint presentation: {exc}") from exc
+    if not units:
+        raise DocumentExtractionError("No text found in the PowerPoint presentation.")
+    return units, len(presentation.slides)
+
+
+def _extract_text_units(path: str):
+    try:
+        with open(path, "rb") as source:
+            data = source.read()
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DocumentExtractionError(f"Could not read the text file: {exc}") from exc
+    if "\x00" in text:
+        raise DocumentExtractionError("The text file contains binary data.")
+    source_units = text.split("\f")
+    units = [(i, clean_text(unit)) for i, unit in enumerate(source_units, start=1)]
+    units = [(i, content) for i, content in units if content]
+    if not units:
+        raise DocumentExtractionError("No text found in the text file.")
+    return units, len(source_units)
+
+
+def extract_document_units(path: str, filename: str):
+    """Return ([(source_unit_number, cleaned_text), ...], total_source_units)."""
+    extension = os.path.splitext(filename)[1].lower()
+    extractors = {
+        ".pdf": _extract_pdf_units,
+        ".docx": _extract_word_units,
+        ".pptx": _extract_powerpoint_units,
+        ".txt": _extract_text_units,
+    }
+    extractor = extractors.get(extension)
+    if extractor is None:
+        raise DocumentExtractionError(f"Unsupported file type: {extension or 'no extension'}.")
+    return extractor(path)
+
+
+class Document:
+    """One uploaded document and its cleaned source units and sentences."""
 
     def __init__(self, doc_id: int, path: str, filename: str):
         self.doc_id, self.path, self.filename = doc_id, path, filename
-        self.pages, self.total_pages = extract_pages(path)
+        self.pages, self.total_pages = extract_document_units(path, filename)
         self.sentences = {n: split_sentences(t) for n, t in self.pages}
         self.word_count = sum(len(t.split()) for _, t in self.pages)
 
 
-def build_chunks(doc: PDFDocument, first_id: int = 0, window: int = 4, stride: int = 2) -> list:
+PDFDocument = Document
+
+
+def build_chunks(doc: Document, first_id: int = 0, window: int = 4, stride: int = 2) -> list:
     """Slide a window of `window` sentences (step `stride`) over each page; overlap keeps
     answers that straddle a boundary findable."""
     chunks = []
@@ -303,17 +461,42 @@ def build_chunks(doc: PDFDocument, first_id: int = 0, window: int = 4, stride: i
 class SearchIndex:
     def __init__(self, documents: list):
         if not documents:
-            raise PDFExtractionError("No documents selected.")
+            raise DocumentExtractionError("No documents selected.")
         self.docs = {d.doc_id: d for d in documents}
         self.chunks = []
         for d in documents:
             self.chunks += build_chunks(d, first_id=len(self.chunks))
         if not self.chunks:
-            raise PDFExtractionError("The PDF text was too short to index.")
+            raise DocumentExtractionError("The document text was too short to index.")
         self.vectorizer = TfidfVectorizer(
             stop_words="english", ngram_range=(1, 2), sublinear_tf=True, lowercase=True,
             token_pattern=r"(?u)\b[A-Za-z0-9][A-Za-z0-9\-]+\b")
         self.matrix = self.vectorizer.fit_transform(c.text for c in self.chunks)
+        df = np.diff(self.matrix.tocsc().indptr)                 # in how many chunks does each term occur?
+        self.word_df = {w: int(df[i]) for w, i in self.vectorizer.vocabulary_.items() if " " not in w}
+        self.vocab_words = sorted(self.word_df)
+
+    # ---------------------------------------------------------- spelling
+    def correct_spelling(self, question: str):
+        """'what is karnel' -> ('what is kernel', [('karnel', 'kernel')]).
+        Only words that do NOT occur in the PDFs are touched, and only when a very similar word does."""
+        fixes = []
+
+        def fix(m):
+            w = m.group(0)
+            lw = w.lower()
+            if (len(lw) < 4 or lw in self.word_df or lw in ENGLISH_STOP_WORDS or lw in _NEVER_FIX
+                    or lw in SYN_INDEX or any(c.isdigit() for c in lw)):
+                return w
+            near = [c for c in difflib.get_close_matches(lw, self.vocab_words, n=6, cutoff=0.78) if c[0] == lw[0]]
+            if not near:
+                return w
+            best = max(near, key=lambda c: (round(difflib.SequenceMatcher(None, lw, c).ratio(), 2), self.word_df[c]))
+            new = best.capitalize() if w[:1].isupper() else best
+            fixes.append((w, new))
+            return new
+
+        return re.sub(r"[A-Za-z][A-Za-z\-]+", fix, question), fixes
 
     @property
     def stats(self) -> dict:
@@ -324,11 +507,22 @@ class SearchIndex:
         return Element(text, hl or text, doc_id, self.docs[doc_id].filename, page)
 
     # ------------------------------------------------------------------ ask
-    def ask(self, question: str, top_k: int = 3, min_score: float = 0.05) -> QAResult:
+    def ask(self, question: str, top_k: int = 3, min_score: float = 0.05, correct: bool = True) -> QAResult:
+        """Search with spelling tolerance and synonym / abbreviation expansion."""
+        original = question.strip()
+        fixed, fixes = self.correct_spelling(original) if correct else (original, [])
+        extra = expand_synonyms(fixed)
+        result = self._run(fixed, " ".join(extra), top_k, min_score)
+        result.original, result.fixes, result.expanded = original, fixes, extra
+        result.corrected = fixed if fixes else None
+        return result
+
+    def _run(self, question: str, expansion: str, top_k: int, min_score: float) -> QAResult:
         question = question.strip()
         qtype = detect_question_type(question)
-        terms = tokenize_query(question)
-        q_vec = self.vectorizer.transform([question])
+        searched = (question + " " + expansion).strip()
+        terms = tokenize_query(searched)
+        q_vec = self.vectorizer.transform([searched])
         if q_vec.nnz == 0:
             return QAResult(False, qtype, terms=terms)
 
@@ -380,8 +574,10 @@ class SearchIndex:
                 low = sent.lower()
                 hits = sum(1 for t in terms if t in low)
                 score = float(sim) + 0.05 * hits
-                if wants_definition and hits and DEFINITION_CUES.search(sent):
-                    score += 0.25
+                if wants_definition and hits:                       # "<term> is ..." : the term must be the SUBJECT
+                    cue = SUBJECT_CUE.search(sent)
+                    if cue and any(t in sent[:cue.start()].lower() for t in terms):
+                        score += 0.25
                 if penalize_short and len(sent.split()) < 5:      # headings / one-word bullets
                     score *= 0.5
                 cands.append(Cand(score, chunk.doc_id, chunk.page, chunk.start + pos, sent))

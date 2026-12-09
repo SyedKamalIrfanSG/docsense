@@ -16,15 +16,15 @@
   <header class="hero-head">
     <p class="eyebrow">Less searching. More understanding.</p>
     <h1>Your documents. Clear answers.</h1>
-    <p>Upload one or more PDFs, ask a question, and see the answer highlighted on the original page. Runs fully offline.</p>
+    <p>Upload PDFs, Word documents, PowerPoint presentations, or text files; ask a question and find the source. PDF answers can be highlighted on the original page. Runs fully offline.</p>
   </header>
 
   <main>
     <section class="card" id="upload-card">
-      <h2>1. Upload PDFs</h2>
+      <h2>1. Upload documents</h2>
       <div id="drop-zone">
-        <p>Drag &amp; drop one or more PDFs here or <label for="file-input" class="link">browse</label></p>
-        <input type="file" id="file-input" accept="application/pdf" multiple hidden>
+        <p>Drag &amp; drop PDFs, Word (.docx), PowerPoint (.pptx), or text (.txt) files here or <label for="file-input" class="link">browse</label></p>
+        <input type="file" id="file-input" accept=".pdf,.docx,.pptx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain" multiple hidden>
       </div>
       <div id="upload-status" class="status"></div>
       <div id="library" class="library"></div>
@@ -34,7 +34,8 @@
       <h2>2. Ask a question</h2>
       <div id="scope" class="scope"></div>
       <form id="ask-form">
-        <input type="text" id="question" placeholder="e.g. What is a kernel?" autocomplete="off" disabled>
+        <input type="text" id="question" list="q-suggest" placeholder="e.g. What is a kernel?" autocomplete="off" disabled>
+        <datalist id="q-suggest"></datalist>
         <select id="top-k" title="Number of source passages" disabled>
           <option value="2">2 passages</option>
           <option value="3" selected>3 passages</option>
@@ -45,13 +46,14 @@
       <div class="hint">
         Try: <b>What is …?</b> (definition) · <b>Difference between … and …</b> (comparison) · <b>Advantages of …</b> (list)
       </div>
+      <div id="try-row" class="try-row" hidden><span class="try-label">Try asking</span><span id="try-chips"></span></div>
       <div id="history" class="history"></div>
     </section>
 
     <section id="results"></section>
   </main>
 
-  <footer>© 2026 DocSense · Built with Flask, pypdf, pypdfium2 and scikit-learn</footer>
+  <footer>© 2026 DocSense · Built with Flask, pypdf, python-docx, python-pptx and scikit-learn</footer>
   {% include '_viewer.html' %}
   <script src="{{ url_for('static', filename='viewer.js') }}"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>

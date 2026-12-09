@@ -11,6 +11,7 @@
     </select>
     <input type="text" name="q" value="{{ search }}" placeholder="Search email or details...">
     <button class="btn-main auto" type="submit">Filter</button>
+    <a class="btn-main auto outline" href="{{ url_for('admin_logs_export', action=action, q=search) }}">Export CSV</a>
     {% if action or search %}<a class="btn-ghost" href="{{ url_for('admin_logs') }}">Clear</a>{% endif %}
   </form>
   <p class="muted">{{ total }} record(s) · times are server local time</p>

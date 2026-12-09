@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Quiz Master{% endblock %}
+{% block wrapclass %}quiz-wrap{% endblock %}
+{% block content %}
+<p class="eyebrow">Test yourself</p>
+<h1 class="page-title">Quiz Master</h1>
+
+<!-- ============ 1. SET UP ============ -->
+<section id="quiz-setup" class="panel">
+  <div class="qm-row">
+    <div class="qm-avatar">QM</div>
+    <div class="qm-bubble">Hi, I'm your <b>Quiz Master</b>. Pick your documents and I'll ask questions made only from what they say, then show you the source location for each answer.</div>
+  </div>
+
+  <div class="quiz-summary">
+    <div><b>{{ summary.taken }}</b><span>Quizzes taken</span></div>
+    <div><b>{{ summary.avg if summary.avg is not none else '–' }}{% if summary.avg is not none %}%{% endif %}</b><span>Average score</span></div>
+    <div><b>{{ summary.best if summary.best is not none else '–' }}{% if summary.best is not none %}%{% endif %}</b><span>Best score</span></div>
+    <a class="btn-ghost" href="{{ url_for('quiz_history') }}">Past quizzes →</a>
+  </div>
+
+  <h3 class="step">1. Choose documents</h3>
+  <div id="quiz-docs" class="quiz-docs"><div class="lib-empty">Loading your documents…</div></div>
+
+  <h3 class="step">2. Quiz settings</h3>
+  <div class="settings">
+    <div class="field">
+      <label for="q-count">Number of questions</label>
+      <select id="q-count"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+    </div>
+    <label class="check timer-check"><input type="checkbox" id="q-timed"><span>Timed mode <small>(30 seconds per question)</small></span></label>
+  </div>
+  <div class="type-chips" id="q-types">
+    {% for t in all_types %}
+      <label class="type-chip"><input type="checkbox" value="{{ t }}" checked><span>{{ type_labels[t] }}</span></label>
+    {% endfor %}
+  </div>
+
+  <div id="quiz-error" class="status error" hidden></div>
+  <button id="quiz-start" class="btn-main auto" type="button" disabled><span class="spin"></span><span class="btn-label">Start quiz</span></button>
+</section>
+
+<!-- ============ 2. QUESTIONS ============ -->
+<section id="quiz-stage" class="panel" hidden>
+  <div class="stage-top">
+    <span id="q-count-label">Question 1 of 10</span>
+    <span class="stage-score">Score <b id="q-score">0</b></span>
+  </div>
+  <div class="progress"><span id="q-progress"></span></div>
+  <div class="timer" id="q-timer" hidden><div class="timer-track"><span id="q-timer-bar"></span></div><small id="q-timer-text">30s</small></div>
+
+  <div class="qm-row small">
+    <div class="qm-avatar">QM</div>
+    <div class="qm-bubble" id="qm-say">Here we go!</div>
+  </div>
+  <span class="qt-badge qt-definition" id="q-type">Term</span>
+  <h2 class="q-prompt" id="q-prompt"></h2>
+  <div class="q-options" id="q-options"></div>
+
+  <div class="q-feedback" id="q-feedback" hidden>
+    <div class="q-verdict" id="q-verdict"></div>
+    <p class="q-explain" id="q-explain"></p>
+    <button type="button" class="src-btn" id="q-source">📄 View source</button>
+  </div>
+  <div class="q-actions"><button id="q-next" class="btn-main auto" type="button" hidden>Next question</button></div>
+  <p class="muted keys">Tip: press <b>1–4</b> to answer and <b>Enter</b> for the next question.</p>
+</section>
+
+<!-- ============ 3. RESULT ============ -->
+<section id="quiz-result" class="panel" hidden>
+  <div class="result-top">
+    <div class="ring" id="r-ring"><div class="ring-in"><b id="r-percent">0%</b><small id="r-frac">0 / 0</small></div></div>
+    <div class="result-text">
+      <h2 id="r-title">Quiz complete</h2>
+      <p id="r-msg"></p>
+      <div class="result-actions">
+        <button class="btn-main auto" id="r-again" type="button">New quiz</button>
+        <button class="btn-main auto outline" id="r-practice" type="button" hidden>Practise my mistakes</button>
+        <a class="btn-ghost" href="{{ url_for('quiz_history') }}">Past quizzes →</a>
+      </div>
+    </div>
+  </div>
+  <h3 class="step">Review your answers</h3>
+  <div id="r-review"></div>
+</section>
+{% include '_viewer.html' %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='viewer.js') }}"></script>
+<script src="{{ url_for('static', filename='quiz.js') }}"></script>
+{% endblock %}

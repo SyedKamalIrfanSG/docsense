@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Feedback & accuracy{% endblock %}
+{% block content %}
+<h1 class="page-title">Answer feedback &amp; accuracy</h1>
+<p class="muted lead-note">Users rate each answer with 👍 or 👎. This page turns those ratings into an accuracy report for your project.</p>
+
+<div class="stat-grid">
+  <div class="stat"><b>{{ fb.answers }}</b><span>Answers given</span></div>
+  <div class="stat"><b>{{ fb.rated }}</b><span>Rated by users</span></div>
+  <div class="stat"><b>{{ fb.helpful_pct if fb.helpful_pct is not none else '–' }}{% if fb.helpful_pct is not none %}%{% endif %}</b><span>Marked helpful</span></div>
+  <div class="stat"><b>{{ fb.up }}</b><span>👍 Helpful</span></div>
+  <div class="stat"><b>{{ fb.down }}</b><span>👎 Not helpful</span></div>
+  <div class="stat"><b>{{ fb.not_found }}</b><span>No answer found</span></div>
+</div>
+
+<div class="two-col">
+  <div class="panel">
+    <h3 class="sec-title">By question type</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Type</th><th>Answers</th><th>👍</th><th>👎</th><th>Helpful</th></tr></thead>
+      <tbody>
+      {% for r in fb.by_type %}
+        {% set rated = (r.up or 0) + (r.down or 0) %}
+        <tr><td><span class="badge qt-{{ r.qtype }}">{{ r.qtype }}</span></td><td>{{ r.answers }}</td><td>{{ r.up or 0 }}</td><td>{{ r.down or 0 }}</td>
+            <td>{% if rated %}<div class="meter"><span style="width:{{ (100 * (r.up or 0) / rated)|round|int }}%"></span></div> {{ (100 * (r.up or 0) / rated)|round|int }}%{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted center">No answers yet.</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+  <div class="panel">
+    <h3 class="sec-title">By search confidence</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Confidence</th><th>Answers</th><th>👍</th><th>👎</th><th>Helpful</th></tr></thead>
+      <tbody>
+      {% for r in fb.buckets %}
+        {% set rated = r.up + r.down %}
+        <tr><td>{{ r.label }}</td><td>{{ r.answers }}</td><td>{{ r.up }}</td><td>{{ r.down }}</td>
+            <td>{% if rated %}<div class="meter"><span style="width:{{ (100 * r.up / rated)|round|int }}%"></span></div> {{ (100 * r.up / rated)|round|int }}%{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    <p class="muted small-note">If high-confidence answers are rated better than low-confidence ones, the relevance score is a good signal.</p>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:20px">
+  <h3 class="sec-title">Recent 👎 answers to review</h3>
+  {% for h in fb.recent_down %}
+  <article class="hist-card">
+    <div class="hist-top"><span class="badge qt-{{ h.qtype }}">{{ h.qtype }}</span><time>{{ h.created_at }} · {{ h.email or 'deleted user' }}</time></div>
+    <h3 class="hist-q">{{ h.question }}</h3>
+    <div class="hist-a">{{ h.answer }}</div>
+    <div class="hist-meta">confidence {{ h.confidence }}%</div>
+  </article>
+  {% else %}<div class="empty-state"><p>No 👎 ratings yet. Great!</p></div>{% endfor %}
+</div>
+{% endblock %}

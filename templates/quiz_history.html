@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Quiz history{% endblock %}
+{% block content %}
+<h1 class="page-title">My quiz history</h1>
+<div class="panel">
+  <div class="quiz-summary">
+    <div><b>{{ summary.taken }}</b><span>Quizzes taken</span></div>
+    <div><b>{{ summary.avg if summary.avg is not none else '–' }}{% if summary.avg is not none %}%{% endif %}</b><span>Average score</span></div>
+    <div><b>{{ summary.best if summary.best is not none else '–' }}{% if summary.best is not none %}%{% endif %}</b><span>Best score</span></div>
+    <a class="btn-main auto" href="{{ url_for('quiz_page') }}">Take a quiz</a>
+  </div>
+
+  {% for q in items %}
+  <article class="hist-card">
+    <div class="hist-top">
+      <span class="badge {{ 'active' if q.percent >= 70 else ('pending' if q.percent >= 40 else 'blocked') }}">{{ q.score }} / {{ q.total }} · {{ q.percent }}%</span>
+      <time>{{ q.finished_at or q.created_at }}</time>
+    </div>
+    <h3 class="hist-q">{{ q.scope or 'Quiz' }}{% if q.timed %} <span class="badge">timed</span>{% endif %}</h3>
+    <details class="quiz-details">
+      <summary>Show questions</summary>
+      {% for it in q['items'] %}
+      <div class="qh-item {{ 'ok' if it.correct else 'bad' }}">
+        <b>{{ '✓' if it.correct else '✗' }}</b>
+        <div><div class="qh-prompt">{{ it.prompt }}</div>
+          <small>Correct: {{ it.right }}{% if not it.correct %} &nbsp;·&nbsp; You: {{ it.yours }}{% endif %}</small></div>
+      </div>
+      {% endfor %}
+    </details>
+    <div class="hist-actions">
+      <form method="post" action="{{ url_for('quiz_delete', quiz_id=q.id) }}" onsubmit="return confirm('Delete this quiz from your history?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="mini-btn danger">Delete</button>
+      </form>
+    </div>
+  </article>
+  {% else %}
+  <div class="empty-state"><p>No finished quizzes yet.</p><a class="btn-main auto" href="{{ url_for('quiz_page') }}">Start your first quiz</a></div>
+  {% endfor %}
+
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a href="{{ url_for('quiz_history', page=page-1) }}">← Newer</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="{{ url_for('quiz_history', page=page+1) }}">Older →</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

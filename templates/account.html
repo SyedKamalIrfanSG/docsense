@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block wrapclass %}narrow-wide{% endblock %}
+{% block content %}
+<h1 class="page-title">My account</h1>
+
+<section class="panel acc-section">
+  <div class="acc-id">
+    <div class="avatar">{{ current_user.name[:1]|upper }}</div>
+    <div>
+      <h2>{{ current_user.name }} {% if current_user.role == 'admin' %}<span class="badge admin">admin</span>{% endif %}</h2>
+      <p class="muted">{{ current_user.email }}</p>
+    </div>
+  </div>
+  <div class="quiz-summary acc-stats">
+    <div><b>{{ docs }}</b><span>Documents stored</span></div>
+    <div><b>{{ summary.taken }}</b><span>Quizzes taken</span></div>
+    <div><b>{{ current_user.login_count }}</b><span>Logins</span></div>
+    <div class="wide"><b class="small">{{ current_user.created_at[:10] }}</b><span>Member since</span></div>
+  </div>
+</section>
+
+<section class="panel acc-section">
+  <h3>Profile</h3>
+  <form method="post" action="{{ url_for('account_name') }}" class="auth-form" data-loading>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="name">Full name</label>
+      <input id="name" type="text" name="name" value="{{ current_user.name }}" required></div>
+    <button class="btn-main auto" type="submit"><span class="spin"></span><span class="btn-label">Save name</span></button>
+  </form>
+</section>
+
+<section class="panel acc-section">
+  <h3>Change password</h3>
+  <form method="post" action="{{ url_for('account_password') }}" class="auth-form" data-loading>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="current">Current password</label>
+      <div class="pw"><input id="current" type="password" name="current" required autocomplete="current-password">
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></div></div>
+    <div class="field"><label for="new">New password</label>
+      <div class="pw"><input id="new" type="password" name="new" required minlength="8" autocomplete="new-password">
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></div>
+      <small class="hint">Use at least 8 characters, with a letter and a number.</small></div>
+    <div class="field"><label for="confirm">Confirm new password</label>
+      <div class="pw"><input id="confirm" type="password" name="confirm" required minlength="8" autocomplete="new-password">
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></div></div>
+    <button class="btn-main auto" type="submit"><span class="spin"></span><span class="btn-label">Change password</span></button>
+  </form>
+</section>
+
+{% if current_user.role != 'admin' %}
+<section class="panel acc-section danger-zone">
+  <h3>Delete my account</h3>
+  <p class="muted">This permanently deletes your account, your documents, your saved answers and your quiz history. It cannot be undone.</p>
+  <form method="post" action="{{ url_for('account_delete') }}" class="auth-form" onsubmit="return confirm('Delete your account and all your data permanently?');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="dpw">Your password</label>
+      <div class="pw"><input id="dpw" type="password" name="password" required>
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></div></div>
+    <div class="field"><label for="dconf">Type DELETE to confirm</label>
+      <input id="dconf" type="text" name="confirm" required autocomplete="off" placeholder="DELETE"></div>
+    <button class="btn-main auto danger" type="submit">Delete my account</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='auth.js') }}"></script>{% endblock %}

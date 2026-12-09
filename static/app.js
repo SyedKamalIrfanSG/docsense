@@ -1,4 +1,4 @@
-// Main page logic: PDF library (multi-upload), asking, rendering answers by question type.
+// Main page logic: document library (multi-upload), asking, rendering answers by question type.
 const $ = (id) => document.getElementById(id);
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
 const dropZone = $("drop-zone"), fileInput = $("file-input");
@@ -12,6 +12,8 @@ function escapeHtml(s) {
 const viewAttr = (o) => escapeHtml(JSON.stringify(o));      // JSON safely placed inside an HTML attribute
 const shorten = (s, n = 26) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 const multi = () => docs.length > 1;
+const isPdf = (filename) => /\.pdf$/i.test(filename);
+const sourceUnitLabel = (filename) => /\.pdf$/i.test(filename) ? "Page" : /\.pptx$/i.test(filename) ? "Slide" : "Section";
 const api = (url, opts = {}) => fetch(url, { ...opts, headers: { "X-CSRF-Token": CSRF, ...(opts.headers || {}) } });
 function setStatus(msg, cls) { const el = $("upload-status"); el.textContent = msg; el.className = "status " + cls; }
 
@@ -26,7 +28,7 @@ async function loadDocs() {
 
 function renderLibrary() {
   const box = $("library");
-  if (!docs.length) { box.innerHTML = '<div class="lib-empty">No documents yet. Upload a PDF to begin.</div>'; return; }
+  if (!docs.length) { box.innerHTML = '<div class="lib-empty">No documents yet. Upload a document to begin.</div>'; return; }
   const allOn = docs.every((d) => selected.has(d.id));
   box.innerHTML =
     `<div class="lib-head"><span>Your documents (${docs.length})</span>
@@ -36,9 +38,11 @@ function renderLibrary() {
       <li class="doc-item">
         <label class="doc-check"><input type="checkbox" data-id="${d.id}" ${selected.has(d.id) ? "checked" : ""}>
           <span class="doc-name" title="${escapeHtml(d.filename)}">${escapeHtml(d.filename)}</span></label>
-        <span class="doc-meta">${d.pages} page${d.pages === 1 ? "" : "s"} · ${d.words.toLocaleString()} words</span>
+        <span class="doc-meta">${d.pages} ${escapeHtml(d.unit_label || sourceUnitLabel(d.filename)).toLowerCase()}${d.pages === 1 ? "" : "s"} · ${d.words.toLocaleString()} words</span>
         <span class="doc-actions">
-          <button type="button" class="mini-btn" data-view="${viewAttr({ doc_id: d.id, page: 1, highlights: [], title: d.filename })}">View</button>
+          ${isPdf(d.filename)
+            ? `<button type="button" class="mini-btn" data-view="${viewAttr({ doc_id: d.id, page: 1, highlights: [], title: d.filename })}">View</button>`
+            : `<a class="mini-btn" href="/documents/${d.id}/download">Download</a>`}
           <button type="button" class="mini-btn danger" data-del="${d.id}">Delete</button>
         </span>
       </li>`).join("") + "</ul>";
@@ -72,13 +76,14 @@ function updateScope() {
   const on = chosen.length > 0;
   $("ask-card").classList.toggle("disabled", !on);
   ["question", "top-k", "ask-btn"].forEach((id) => ($(id).disabled = !on));
-  const pages = chosen.reduce((a, d) => a + d.pages, 0);
+  const units = chosen.reduce((a, d) => a + d.pages, 0);
+  loadSuggestions();
   $("scope").innerHTML = on
-    ? `Searching in <b>${chosen.length}</b> of ${docs.length} document${docs.length === 1 ? "" : "s"} · ${pages} pages`
+    ? `Searching in <b>${chosen.length}</b> of ${docs.length} document${docs.length === 1 ? "" : "s"} · ${units} source units`
     : "Select at least one document above to start asking questions.";
 }
 
-// ---------------------------------------------------------------- upload (one or many PDFs)
+// ---------------------------------------------------------------- upload (one or many documents)
 dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("over"); });
 dropZone.addEventListener("dragleave", () => dropZone.classList.remove("over"));
 dropZone.addEventListener("drop", (e) => { e.preventDefault(); dropZone.classList.remove("over"); uploadFiles(e.dataTransfer.files); });
@@ -91,7 +96,7 @@ async function uploadFiles(fileList) {
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     setStatus(`Extracting text from "${f.name}" (${i + 1}/${files.length}) ...`, "");
-    const form = new FormData(); form.append("pdf", f);
+    const form = new FormData(); form.append("document", f);
     try {
       const res = await api("/upload", { method: "POST", body: form });
       if (res.status === 401) return (window.location = "/login");
@@ -103,7 +108,7 @@ async function uploadFiles(fileList) {
   }
   fileInput.value = "";
   if (errors.length) setStatus((ok ? `✔ ${ok} added.  ` : "") + errors.join("  ·  "), "error");
-  else setStatus(`✔ ${ok} PDF${ok === 1 ? "" : "s"} added. Ask your questions below.`, "ok");
+  else setStatus(`✔ ${ok} document${ok === 1 ? "" : "s"} added. Ask your questions below.`, "ok");
   if (ok) $("question").focus();
 }
 
@@ -114,12 +119,12 @@ $("ask-form").addEventListener("submit", async (e) => {
   if (question) await ask(question);
 });
 
-async function ask(question) {
+async function ask(question, exact = false) {
   $("ask-btn").disabled = true;
   try {
     const res = await api("/ask", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ doc_ids: Array.from(selected), question, top_k: +$("top-k").value }),
+      body: JSON.stringify({ doc_ids: Array.from(selected), question, top_k: +$("top-k").value, exact }),
     });
     if (res.status === 401) return (window.location = "/login");
     const data = await res.json();
@@ -141,16 +146,24 @@ function sourcesHtml(els) {
     if (!groups.has(k)) groups.set(k, { doc_id: e.doc_id, page: e.page, title: e.doc_name, highlights: [] });
     const g = groups.get(k); if (!g.highlights.includes(e.hl)) g.highlights.push(e.hl);
   });
-  return [...groups.values()].map((g) =>
-    `<button type="button" class="src-btn" data-view="${viewAttr(g)}" title="Open the PDF page with the answer highlighted">📄 ${multi() ? escapeHtml(shorten(g.title)) + " · " : ""}Page ${g.page}</button>`).join("");
+  return [...groups.values()].map((g) => {
+    const label = `${multi() ? escapeHtml(shorten(g.title)) + " · " : ""}${sourceUnitLabel(g.title)} ${g.page}`;
+    return isPdf(g.title)
+      ? `<button type="button" class="src-btn" data-view="${viewAttr(g)}" title="Open the PDF page with the answer highlighted">📄 ${label}</button>`
+      : `<a class="src-btn" href="/documents/${g.doc_id}/download" title="Download the source document">📄 ${label}</a>`;
+  }).join("");
 }
 
 function renderResult(question, d) {
   const div = document.createElement("div");
   div.className = "result";
   let head = `<div class="q">❓ ${escapeHtml(question)}${d.found ? `<span class="qt-badge qt-${d.qtype}">${escapeHtml(d.qtype_label)}</span>` : ""}</div>`;
+  let shown = d.corrected ? escapeHtml(d.corrected) : "";
+  (d.fixes || []).forEach(([, fixed]) => { shown = shown.replace(new RegExp("\\b" + fixed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b"), "<b>$&</b>"); });
+  const notice = d.corrected
+    ? `<div class="notice">Showing results for ${shown}. <button type="button" class="link-btn" data-exact="${escapeHtml(question)}">Search instead for “${escapeHtml(question)}”</button></div>` : "";
   if (!d.found) {
-    div.innerHTML = head + `<div class="notfound">${escapeHtml(d.message)}</div>`;
+    div.innerHTML = head + notice + `<div class="notfound">${escapeHtml(d.message)}</div>`;
     $("results").prepend(div); return;
   }
 
@@ -175,18 +188,73 @@ function renderResult(question, d) {
 
   const passages = d.passages.map((p, i) => `
     <div class="passage">
-      <div class="head"><span>#${i + 1} · ${multi() ? escapeHtml(shorten(p.doc_name)) + " · " : ""}Page ${p.page}</span>
+      <div class="head"><span>#${i + 1} · ${multi() ? escapeHtml(shorten(p.doc_name)) + " · " : ""}${sourceUnitLabel(p.doc_name)} ${p.page}</span>
         <span>Relevance ${p.score}%
-          <button type="button" class="src-btn" data-view="${viewAttr({ doc_id: p.doc_id, page: p.page, highlights: [p.raw], title: p.doc_name })}">View</button></span></div>
+          ${isPdf(p.doc_name)
+            ? `<button type="button" class="src-btn" data-view="${viewAttr({ doc_id: p.doc_id, page: p.page, highlights: [p.raw], title: p.doc_name })}">View</button>`
+            : `<a class="src-btn" href="/documents/${p.doc_id}/download">Download</a>`}</span></div>
       <div class="bar"><span style="width:${Math.min(p.score * 2, 100)}%"></span></div>
       ${p.html}
     </div>`).join("");
 
-  div.innerHTML = head + body +
-    `<div class="meta"><span>Confidence ${d.confidence}%</span>${sourcesHtml(els)}</div>
+  div.dataset.plain = plainAnswer(d);
+  const syn = d.expanded && d.expanded.length ? `<span class="syn">Also searched: ${escapeHtml(d.expanded.join(", "))}</span>` : "";
+  const fb = `<div class="fb" data-hid="${d.history_id}"><span>Was this helpful?</span>
+      <button type="button" class="fb-btn" data-v="1" title="Helpful">👍</button>
+      <button type="button" class="fb-btn" data-v="-1" title="Not helpful">👎</button>
+      <button type="button" class="fb-btn copy" data-copy title="Copy the answer">Copy</button><span class="fb-msg"></span></div>`;
+  div.innerHTML = head + notice + body +
+    `<div class="meta"><span>Confidence ${d.confidence}%</span>${syn}${sourcesHtml(els)}</div>${fb}
      <h3>Source passages</h3>${passages}`;
   $("results").prepend(div);       // newest first
 }
+
+function plainAnswer(d) {
+  if (d.columns && d.columns.length)
+    return d.columns.map((c) => c.title + ": " + c.items.map((e) => e.text).join(" ")).concat(d.direct.map((e) => "Both: " + e.text)).join("\n");
+  if (d.items && d.items.length) return (d.intro ? d.intro.text + "\n" : "") + d.items.map((e) => "\u2022 " + e.text).join("\n");
+  return d.sentences.map((e) => e.text).join(" ");
+}
+
+// thumbs up/down, copy, "search instead for ..." (event delegation on the results area)
+$("results").addEventListener("click", async (e) => {
+  const exact = e.target.closest("[data-exact]");
+  if (exact) { ask(exact.dataset.exact, true); return; }
+  const result = e.target.closest(".result");
+  const copyBtn = e.target.closest("[data-copy]");
+  if (copyBtn && result) {
+    try { await navigator.clipboard.writeText(result.dataset.plain); }
+    catch (err) { const t = document.createElement("textarea"); t.value = result.dataset.plain; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+    copyBtn.textContent = "Copied ✓"; setTimeout(() => (copyBtn.textContent = "Copy"), 1500); return;
+  }
+  const fbBtn = e.target.closest(".fb-btn[data-v]");
+  if (fbBtn) {
+    const box = fbBtn.closest(".fb"), already = fbBtn.classList.contains("on"), value = already ? 0 : +fbBtn.dataset.v;
+    const res = await api("/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ history_id: +box.dataset.hid, value }) });
+    if (!res.ok) return;
+    box.querySelectorAll(".fb-btn[data-v]").forEach((b) => b.classList.toggle("on", value !== 0 && +b.dataset.v === value));
+    box.querySelector(".fb-msg").textContent = value === 1 ? "Thanks!" : value === -1 ? "Thanks, we'll improve." : "";
+  }
+});
+
+// ---------------------------------------------------------------- "Try asking" + auto-complete
+let suggestTimer = null;
+function loadSuggestions() {
+  clearTimeout(suggestTimer);
+  suggestTimer = setTimeout(async () => {
+    const ids = Array.from(selected);
+    if (!ids.length) { $("try-row").hidden = true; $("q-suggest").innerHTML = ""; return; }
+    try {
+      const res = await api("/suggestions?ids=" + ids.join(","));
+      if (!res.ok) return;
+      const d = await res.json();
+      $("q-suggest").innerHTML = d.autocomplete.map((q) => `<option value="${escapeHtml(q)}"></option>`).join("");
+      $("try-chips").innerHTML = d.try_asking.map((q) => `<button type="button" class="try-chip">${escapeHtml(q)}</button>`).join("");
+      $("try-row").hidden = !d.try_asking.length;
+    } catch (e) {}
+  }, 250);
+}
+$("try-row").addEventListener("click", (e) => { const c = e.target.closest(".try-chip"); if (c) { $("question").value = c.textContent; ask(c.textContent); } });
 
 // ---------------------------------------------------------------- recent questions
 function addChip(q) {

@@ -8,8 +8,28 @@
   <div class="stat"><b>{{ stats.active_users }}</b><span>Active</span></div>
   <div class="stat"><b>{{ stats.blocked_users }}</b><span>Blocked</span></div>
   <div class="stat"><b>{{ stats.logins_today }}</b><span>Logins today</span></div>
-  <div class="stat"><b>{{ stats.uploads }}</b><span>PDFs uploaded</span></div>
+  <div class="stat"><b>{{ stats.uploads }}</b><span>Documents uploaded</span></div>
   <div class="stat"><b>{{ stats.questions }}</b><span>Questions asked</span></div>
+  <div class="stat"><b>{{ stats.quizzes }}</b><span>Quizzes taken</span></div>
+</div>
+
+<div class="panel chart-panel">
+  <div class="chart-head">
+    <h3 class="sec-title">Activity · last 7 days</h3>
+    <div class="legend"><span class="lg l1"></span>Logins <span class="lg l2"></span>Questions <span class="lg l3"></span>Quizzes</div>
+  </div>
+  <div class="chart">
+    {% for a in activity %}
+    <div class="chart-col">
+      <div class="bars">
+        <span class="bar b1" style="height:{{ (a.logins / peak * 100)|round|int }}%" title="{{ a.logins }} logins"><i>{{ a.logins or '' }}</i></span>
+        <span class="bar b2" style="height:{{ (a.questions / peak * 100)|round|int }}%" title="{{ a.questions }} questions"><i>{{ a.questions or '' }}</i></span>
+        <span class="bar b3" style="height:{{ (a.quizzes / peak * 100)|round|int }}%" title="{{ a.quizzes }} quizzes"><i>{{ a.quizzes or '' }}</i></span>
+      </div>
+      <small>{{ a.day }}</small>
+    </div>
+    {% endfor %}
+  </div>
 </div>
 
 <div class="panel">
@@ -50,7 +70,7 @@
               <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='reset') }}"
                     onsubmit="return confirm('Create a new temporary password for {{ u.email }}?');">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="act reset" type="submit">Reset password</button></form>
+                <button class="act reset" type="submit" title="Create a temporary password">Reset</button></form>
               <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='delete') }}"
                     onsubmit="return confirm('Permanently delete {{ u.email }}?');">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
